@@ -1,0 +1,108 @@
+"use client";
+
+import { useQueryClient } from "@tanstack/react-query";
+import { ArrowRight, Eye, EyeOff } from "lucide-react";
+import { Brand } from "./Brand";
+import "./auth.css";
+import { useSession } from "@/hooks/useSession";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { api, setToken, type AuthResponse } from "@/lib/api";
+import { prepareAuthPayload } from "@/lib/auth";
+import { Button, ErrorBanner, Input, MockBanner } from "@/components/ui";
+
+export function AuthForm({ mode }: { mode: "login" | "register" }) {
+  const client = useQueryClient();
+  const router = useRouter();
+  const isRegister = mode === "register";
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [name, setName] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const { profile, signedOut, error: sessionError } = useSession();
+  useEffect(() => {
+    if (profile) router.replace("/");
+  }, [profile, router]);
+
+  if (sessionError) return <button type="button" onClick={() => window.location.reload()}>Couldn’t load your account. Try again</button>;
+  if (!signedOut) return null;
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    const result = prepareAuthPayload(mode, { email, password, name });
+    if (result.error !== undefined) {
+      setError(result.error);
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await api.post<AuthResponse>(
+        isRegister ? "/api/v1/auth/register" : "/api/v1/auth/login",
+        result.payload
+      );
+      client.clear();
+      setToken(res.access_token);
+      router.replace(res.user.preferences.onboarded ? "/dashboard" : "/onboarding");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="auth-page">
+      <MockBanner />
+      <main>
+        <div className="bookplate">
+          <Link href="/" aria-label="RecallOS home"><Brand /></Link>
+        </div>
+        <section aria-labelledby="auth-title">
+          <h1 id="auth-title">
+            {isRegister ? <>Create your <em>account.</em></> : <>Welcome <em>back.</em></>}
+          </h1>
+          <p className="mt-4 leading-relaxed text-charcoal/75">
+            {isRegister
+              ? "Read in English, hear an explanation in Marathi and answer in Hindi. You’ll choose your languages next."
+              : "Pick up where you left off or see which ideas are ready for another review."}
+          </p>
+          <form onSubmit={submit} className="mt-8 space-y-5">
+            {isRegister && (
+              <Input label="Name (optional)" value={name} onChange={e => setName(e.target.value)}
+                disabled={busy} autoComplete="name" placeholder="What should we call you?" />
+            )}
+            <Input label="Email" type="email" required value={email} onChange={e => setEmail(e.target.value)}
+              disabled={busy} autoComplete="email" placeholder="you@example.com" />
+            <div className="relative">
+              <Input label="Password" type={showPassword ? "text" : "password"} required
+                minLength={isRegister ? 8 : undefined} value={password} onChange={e => setPassword(e.target.value)}
+                disabled={busy} autoComplete={isRegister ? "new-password" : "current-password"}
+                placeholder={isRegister ? "At least 8 characters" : "Enter your password"} />
+              <button type="button" className="absolute bottom-0 right-0 grid size-12 place-items-center text-charcoal/65 hover:text-forest"
+                onClick={() => setShowPassword(!showPassword)}
+                aria-pressed={showPassword}
+                aria-label={showPassword ? "Hide password" : "Show password"}>
+                {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
+              </button>
+            </div>
+            {error && <ErrorBanner message={error} />}
+            <Button type="submit" disabled={busy} className="w-full">
+              {busy ? "Please wait…" : <>{isRegister ? "Create account" : "Log in"} <ArrowRight size={18} aria-hidden /></>}
+            </Button>
+          </form>
+          <p className="mt-6 text-center text-[15px] text-charcoal/75">
+            {isRegister ? "Already have an account?" : "New to RecallOS?"}{" "}
+            <Link replace href={isRegister ? "/login" : "/register"} className="font-semibold text-forest underline-offset-4 hover:underline">
+              {isRegister ? "Log in" : "Create an account"}
+            </Link>
+          </p>
+        </section>
+      </main>
+    </div>
+  );
+}
