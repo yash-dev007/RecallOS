@@ -68,7 +68,7 @@ function Narration({ sample }: { sample: typeof samples[number] }) {
   function stop() {
     if (current.current) {
       current.current = null;
-      window.speechSynthesis.cancel();
+      window.speechSynthesis?.cancel();
     }
   }
 
