@@ -7,6 +7,7 @@ import { api, apiFetch, ApiError, clearToken, getToken, type UserProfile } from 
 export function useSession() {
   const client = useQueryClient();
   const [token, setToken] = useState<string | null>();
+  const [logoutNotice, setLogoutNotice] = useState<string | null>(null);
   useEffect(() => {
     const current = getToken();
     setToken(current);
@@ -50,9 +51,19 @@ export function useSession() {
       if (getToken() === token) forget();
     }
     if (unconfirmed) {
-      window.alert("Signed out locally. The server could not confirm logout. Any copy of this session may still work until it expires.");
+      setLogoutNotice("Signed out locally. The server could not confirm logout, so any copy of this session may remain active until it expires.");
     }
   }
 
-  return { error: token && !me.data ? me.error : null, profile: token ? me.data : undefined, signedOut: token === null, logout };
+  return {
+    isLoading: token === undefined || (Boolean(token) && me.isLoading),
+    error: token && !me.data ? me.error : null,
+    profile: token ? me.data : undefined,
+    signedOut: token === null,
+    logoutNotice,
+    clearLogoutNotice: () => setLogoutNotice(null),
+    retrySession: () => { void me.refetch(); },
+    clearLocalSession: forget,
+    logout,
+  };
 }

@@ -7,6 +7,7 @@ import { ArrowRight, LayoutDashboard, LogOut, Plus } from "lucide-react";
 import { LessonExample } from "@/components/LessonExample";
 import { LandingNav, LandingScroll } from "@/components/LandingScroll";
 import { Brand } from "@/components/Brand";
+import { FeedbackBanner } from "@/components/ui";
 import "./landing.css";
 
 const questions = [
@@ -19,7 +20,7 @@ const questions = [
 ];
 
 export default function LandingPage() {
-  const { profile, logout } = useSession();
+  const { profile, logout, logoutNotice, clearLogoutNotice } = useSession();
   const name = profile?.display_name || profile?.email;
   const start = profile ? "/dashboard" : "/register";
   return (
@@ -47,6 +48,11 @@ export default function LandingPage() {
         </div>
       </header>
       <main>
+        {logoutNotice && (
+          <div className="landing-frame mx-auto px-5 pt-4">
+            <FeedbackBanner tone="warning" message={logoutNotice} onDismiss={clearLogoutNotice} />
+          </div>
+        )}
         <LessonExample signedIn={!!profile} />
         <section id="faq" tabIndex={-1} aria-labelledby="faq-title">
           <div className="landing-frame mx-auto grid items-start gap-8 px-5 md:grid-cols-[38%_1fr] lg:gap-20">

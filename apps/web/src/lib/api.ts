@@ -23,6 +23,32 @@ export class ApiError extends Error {
   }
 }
 
+export function formatApiError(
+  err: unknown,
+  fallback = "We couldn’t complete that request. Please try again."
+): string {
+  if (err instanceof ApiError) {
+    if (err.status >= 500) {
+      return "The server encountered an error. Please try again in a moment.";
+    }
+    return err.message || fallback;
+  }
+  if (err instanceof DOMException && (err.name === "AbortError" || err.name === "TimeoutError")) {
+    return "The request timed out. Please try again.";
+  }
+  if (err instanceof TypeError) {
+    return "Unable to reach the server. Please check your connection or try again later.";
+  }
+  if (err instanceof Error) {
+    const msg = err.message.trim();
+    if (/failed to fetch|networkerror|load failed/i.test(msg)) {
+      return "Unable to reach the server. Please check your connection or try again later.";
+    }
+    if (msg) return msg;
+  }
+  return fallback;
+}
+
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = getToken();
   const headers: Record<string, string> = {

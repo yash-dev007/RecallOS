@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { ReactNode } from "react";
-import { BookOpen, ChevronDown, Globe2, Languages, ListTree } from "lucide-react";
+import { AlertCircle, AlertTriangle, BookOpen, CheckCircle2, ChevronDown, Globe2, Info, Languages, ListTree, Loader2, X } from "lucide-react";
 
 export function Button({
   children,
@@ -115,12 +115,82 @@ export function EmptyState({ title, children }: { title: string; children?: Reac
   );
 }
 
-export function ErrorBanner({ message }: { message: string }) {
+export function LoadingSpinner({ label = "Loading…", className = "" }: { label?: string; className?: string }) {
   return (
-    <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-      {message}
+    <div role="status" aria-live="polite" className={`inline-flex items-center gap-2.5 text-sm font-medium text-charcoal/75 ${className}`}>
+      <Loader2 size={18} className="animate-spin text-forest" aria-hidden />
+      <span>{label}</span>
     </div>
   );
+}
+
+const bannerStyles = {
+  error: {
+    wrap: "border-red-200 bg-red-50 text-red-900",
+    Icon: AlertCircle,
+    role: "alert" as const,
+  },
+  warning: {
+    wrap: "border-amber-200 bg-amber-50 text-amber-950",
+    Icon: AlertTriangle,
+    role: "status" as const,
+  },
+  success: {
+    wrap: "border-emerald-200 bg-emerald-50 text-emerald-950",
+    Icon: CheckCircle2,
+    role: "status" as const,
+  },
+  info: {
+    wrap: "border-forest/20 bg-sage-soft text-charcoal",
+    Icon: Info,
+    role: "status" as const,
+  },
+};
+
+export function FeedbackBanner({
+  id,
+  tone = "info",
+  message,
+  onRetry,
+  onDismiss,
+  className = "",
+}: {
+  id?: string;
+  tone?: keyof typeof bannerStyles;
+  message: string;
+  onRetry?: () => void;
+  onDismiss?: () => void;
+  className?: string;
+}) {
+  const { wrap, Icon, role } = bannerStyles[tone];
+  return (
+    <div id={id} role={role} className={`flex items-start gap-2.5 rounded-xl border px-4 py-3 text-sm ${wrap} ${className}`}>
+      <Icon size={18} className="mt-0.5 shrink-0" aria-hidden />
+      <div className="min-w-0 flex-1 leading-relaxed">{message}</div>
+      {onRetry && (
+        <button type="button" onClick={onRetry} className="shrink-0 font-semibold underline underline-offset-4 hover:opacity-80">
+          Try again
+        </button>
+      )}
+      {onDismiss && (
+        <button type="button" onClick={onDismiss} aria-label="Dismiss message" className="shrink-0 rounded p-0.5 opacity-70 hover:opacity-100">
+          <X size={16} aria-hidden />
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function ErrorBanner({
+  id,
+  message,
+  onRetry,
+}: {
+  id?: string;
+  message: string;
+  onRetry?: () => void;
+}) {
+  return <FeedbackBanner id={id} tone="error" message={message} onRetry={onRetry} />;
 }
 
 export function MockBanner() {
