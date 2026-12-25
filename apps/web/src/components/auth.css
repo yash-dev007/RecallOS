@@ -4,6 +4,7 @@
   flex-direction: column;
   background: var(--color-ivory);
   color: var(--color-charcoal);
+  overflow-x: clip;
 }
 .auth-page main {
   flex: 1;
@@ -21,7 +22,7 @@
   padding-block: 48px;
 }
 .auth-page h1 {
-  font: 52px/1.06 var(--font-display);
+  font: clamp(36px, 4.2vw, 52px)/1.06 var(--font-display);
   letter-spacing: -.05em;
 }
 .auth-page em { color: var(--color-forest); }
@@ -44,13 +45,12 @@
 }
 .auth-page button[type=submit]:hover { background: var(--color-forest-deep); }
 @media (max-width: 880px) {
-
-  .bookplate { padding: 24px; background: none; }
+  .bookplate { padding: 20px 22px 8px; background: none; }
   .auth-page section { width: min(100% - 44px, 440px); padding-block: 20px 40px; }
   .auth-page h1 { font-size: clamp(32px, 10vw, 50px); }
   .auth-page main {
     display: block;
-    background: url("/horizon.webp") bottom center / 100% auto no-repeat, linear-gradient(#fffdf7 68%, #edf4ff);
-    padding-bottom: 16vw;
+    background: url("/horizon.webp") bottom center / 100% auto no-repeat, linear-gradient(var(--color-ivory) 68%, #edf4ff);
+    padding-bottom: clamp(72px, 24vw, 180px);
   }
 }

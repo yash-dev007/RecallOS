@@ -25,7 +25,7 @@ export default function LandingPage() {
   return (
     <LandingScroll>
       <header className="landing-header">
-        <div className="landing-frame mx-auto grid grid-cols-[1fr_auto] items-center px-5 md:grid-cols-[1fr_auto_1fr]">
+        <div className="landing-frame mx-auto grid grid-cols-[1fr_auto] items-center gap-3 px-5 md:grid-cols-[auto_1fr_auto]">
           <a href="#top" className="wordmark" aria-label="RecallOS home"><Brand /></a>
           <LandingNav />
           {profile ? (

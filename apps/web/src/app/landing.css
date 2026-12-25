@@ -8,6 +8,7 @@ html:has(.landing) {
   --mist: #eff5fd;
   background: var(--color-ivory);
   color: var(--color-charcoal);
+  overflow-x: clip;
 }
 .landing :is(a, button, summary) {
   transition: color .2s, background-color .2s, transform .2s;
@@ -29,6 +30,7 @@ html:has(.landing) {
   gap: 18px;
 }
 .landing-header:has(.landing-account) nav { justify-self: center; }
+.landing-header nav { justify-self: center; }
 .landing-account {
   display: flex;
   align-items: center;
@@ -244,7 +246,7 @@ html:has(.landing) {
 }
 .tour-layout {
   display: grid;
-  grid-template-columns: 43% 51%;
+  grid-template-columns: minmax(0, 43%) minmax(0, 51%);
   justify-content: space-between;
   align-items: start;
 }
@@ -335,6 +337,7 @@ html:has(.landing) {
 .sheet blockquote { font-size: clamp(20px, 1.7vw, 28px); line-height: 1.45; }
 .sheet mark { background: #ffdfae; color: inherit; }
 .source { display: flex; gap: 24px; align-items: center; margin-bottom: 24px; }
+.source > div:not(.cover) { min-width: 0; overflow-wrap: anywhere; }
 .source h3 { margin-block: 6px; }
 .cover {
   flex: 0 0 27%;
@@ -419,7 +422,8 @@ html:has(.landing) {
   .hero figure { max-width: min(42vw, 670px); }
 }
 @media (max-width: 1023px) {
-  .hero h1 { margin: 16px 0 26px; }
+  .hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding-block: 40px 64px; }
+  .hero h1 { font-size: clamp(42px, 6.8vw, 72px); margin: 16px 0 26px; }
   .hero .cta { padding: 14px 16px; gap: 10px; }
   .sample-track { font-size: 13px; }
   .player { gap: 10px; }
@@ -428,8 +432,8 @@ html:has(.landing) {
   html:has(.landing) { --nav-height: 112px; }
   .landing-header .landing-frame { padding-block: 8px; gap: 6px; }
   .wordmark span { font-size: 22px; }
-  .landing-header nav { grid-area: 2 / 1 / 3 / -1; padding: 2px; font-size: clamp(12px, 3.5vw, 14px); }
-  .landing-header nav a { padding: 9px 4px; flex: auto; text-align: center; }
+  .landing-header nav { grid-area: 2 / 1 / 3 / -1; justify-self: stretch; padding: 2px; font-size: clamp(12px, 3.5vw, 14px); }
+  .landing-header nav a { padding: 10px 6px; flex: auto; text-align: center; }
   .hero { grid-template-columns: 1fr; max-width: 540px; gap: 32px; padding-block: 24px 40px; }
   .hero h1 { font-size: min(18vw, 5.75rem); margin-bottom: 24px; }
   .hero .eyebrow { font-size: 14px; }
@@ -504,7 +508,7 @@ html:has(.landing) {
   #faq details[open]::details-content { height: auto; opacity: 1; }
 }
 @media (max-width: 767px) {
-  .faq-intro { display: flex; align-items: center; justify-content: space-between; }
+  .faq-intro { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
   .faq-intro h2 { font-size: clamp(34px, 10vw, 52px); }
   .faq-intro img { width: 38%; margin: 0; }
   #faq details p { padding-right: 0; }
