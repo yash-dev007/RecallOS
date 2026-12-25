@@ -1,0 +1,91 @@
+"""Environment configuration. Secrets stay server-side only."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
+
+
+def _load_dotenv() -> None:
+    for candidate in (Path(__file__).resolve().parents[4] / ".env", Path.cwd() / ".env"):
+        if candidate.is_file():
+            for line in candidate.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    key, _, value = line.partition("=")
+                    os.environ.setdefault(key.strip(), value.strip())
+            break
+
+
+_load_dotenv()
+
+
+@dataclass(frozen=True)
+class Settings:
+    app_env: str = field(default_factory=lambda: os.getenv("APP_ENV", "development"))
+    database_url: str = field(
+        default_factory=lambda: os.getenv("DATABASE_URL", "sqlite:///./recallos.db")
+    )
+    jwt_secret: str = field(
+        default_factory=lambda: os.getenv("JWT_SECRET", "dev-only-change-me-in-production")
+    )
+    jwt_ttl_minutes: int = field(default_factory=lambda: int(os.getenv("JWT_TTL_MINUTES", "43200")))
+    ai_provider_mode: str = field(
+        default_factory=lambda: os.getenv("AI_PROVIDER_MODE", "mock").lower()
+    )
+    sarvam_api_key: str = field(default_factory=lambda: os.getenv("SARVAM_API_KEY", ""))
+    sarvam_base_url: str = field(
+        default_factory=lambda: os.getenv("SARVAM_BASE_URL", "https://api.sarvam.ai").rstrip("/")
+    )
+    sarvam_llm_model: str = field(
+        default_factory=lambda: os.getenv("SARVAM_LLM_MODEL", "sarvam-105b")
+    )
+    sarvam_stt_model: str = field(
+        default_factory=lambda: os.getenv("SARVAM_STT_MODEL", "saaras:v4")
+    )
+    sarvam_tts_model: str = field(
+        default_factory=lambda: os.getenv("SARVAM_TTS_MODEL", "bulbul:v4-pro")
+    )
+    sarvam_translation_model: str = field(
+        default_factory=lambda: os.getenv("SARVAM_TRANSLATION_MODEL", "mayura:v1")
+    )
+    sarvam_tts_speaker: str = field(
+        default_factory=lambda: os.getenv("SARVAM_TTS_DEFAULT_SPEAKER", "")
+    )
+    supabase_url: str = field(default_factory=lambda: os.getenv("SUPABASE_URL", ""))
+    supabase_jwt_secret: str = field(default_factory=lambda: os.getenv("SUPABASE_JWT_SECRET", ""))
+    storage_dir: Path = field(
+        default_factory=lambda: Path(os.getenv("STORAGE_DIR", "./data/books"))
+    )
+    max_upload_mb: int = field(default_factory=lambda: int(os.getenv("MAX_UPLOAD_MB", "100")))
+    max_pdf_pages: int = field(default_factory=lambda: int(os.getenv("MAX_PDF_PAGES", "1500")))
+    embedding_model: str = field(
+        default_factory=lambda: os.getenv("EMBEDDING_MODEL", "intfloat/multilingual-e5-small")
+    )
+    embedding_dim: int = 384
+    chunk_tokens: int = 600
+    chunk_overlap_tokens: int = 80
+    retrieve_top_k: int = 6
+
+    def __post_init__(self) -> None:
+        if self.app_env.strip().lower() == "production":
+            if self.ai_provider_mode == "mock":
+                raise RuntimeError("AI_PROVIDER_MODE=mock is forbidden in production")
+            if (
+                not self.jwt_secret.strip()
+                or self.jwt_secret.strip() == "dev-only-change-me-in-production"
+            ):
+                raise RuntimeError("Set a private JWT_SECRET in production")
+        if self.ai_provider_mode not in {"mock", "live"}:
+            raise RuntimeError(f"Unknown AI_PROVIDER_MODE: {self.ai_provider_mode!r}")
+
+    @property
+    def is_mock_ai(self) -> bool:
+        return self.ai_provider_mode == "mock"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

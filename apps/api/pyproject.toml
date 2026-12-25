@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "recallos-api"
+version = "0.1.0"
+description = "RecallOS FastAPI backend"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.30",
+  "sqlalchemy>=2.0",
+  "pydantic>=2.7",
+  "httpx>=0.27",
+  "PyMuPDF>=1.24",
+  "python-multipart>=0.0.9",
+  "alembic>=1.13",
+  "tzdata>=2026.6 ; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "ruff>=0.5"]
+postgres = ["psycopg[binary]>=3.2"]
+embeddings = ["sentence-transformers>=3.0"]
+
+[tool.uv]
+package = false
+
+[tool.setuptools]
+packages = ["app"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+# B008: FastAPI's Depends()/File() in parameter defaults is the framework idiom.
+# BLE001: broad excepts are deliberate at process/AI boundaries (worker loop,
+# provider calls, health check) where failures must be contained and reported.
+ignore = ["B008", "BLE001"]

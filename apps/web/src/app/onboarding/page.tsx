@@ -1,0 +1,105 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, type UserProfile } from "@/lib/api";
+import { LANGUAGES } from "@/lib/format";
+import { Shell } from "@/components/Shell";
+import { Button, Card, ErrorBanner, Input, Select } from "@/components/ui";
+
+export default function OnboardingPage() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const me = useQuery<UserProfile>({ queryKey: ["me"], queryFn: () => api.get<UserProfile>("/api/v1/me") });
+
+  const [bookLang, setBookLang] = useState("en-IN");
+  const [explanationLang, setExplanationLang] = useState("mr-IN");
+  const [answerLang, setAnswerLang] = useState("mr-IN");
+  const [speaker, setSpeaker] = useState("");
+  const [goal, setGoal] = useState(20);
+  const [error, setError] = useState<string | null>(null);
+  const [initialized, setInitialized] = useState(false);
+
+  if (me.data && !initialized) {
+    setBookLang(me.data.preferences.book_language);
+    setExplanationLang(me.data.preferences.explanation_language);
+    setAnswerLang(me.data.preferences.answer_language);
+    setSpeaker(me.data.preferences.tts_speaker);
+    setGoal(me.data.preferences.daily_goal_minutes);
+    setInitialized(true);
+  }
+
+  const save = useMutation({
+    mutationFn: () =>
+      api.patch<UserProfile>("/api/v1/me/preferences", {
+        book_language: bookLang,
+        explanation_language: explanationLang,
+        answer_language: answerLang,
+        tts_speaker: speaker,
+        daily_goal_minutes: goal,
+        onboarded: true,
+      }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["me"] });
+      router.replace("/dashboard");
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "Could not save preferences"),
+  });
+
+  return (
+    <Shell>
+      <div className="grid items-start gap-6 lg:grid-cols-[.85fr_1fr]">
+        <div className="onboarding-intro">
+          <h1>Make RecallOS <em>yours.</em></h1>
+          <p className="mt-1 text-charcoal/70">
+            Choose the languages you read, learn and answer in. You can change these any time in Settings.
+          </p>
+        </div>
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save.mutate();
+          }}
+        >
+          <Card className="space-y-4">
+            <Select label="I usually read in" value={bookLang} onChange={(e) => setBookLang(e.target.value)}>
+              {LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code}>{l.label}</option>
+              ))}
+            </Select>
+            <Select label="Explain passages in" value={explanationLang} onChange={(e) => setExplanationLang(e.target.value)}>
+              {LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code}>{l.label}</option>
+              ))}
+            </Select>
+            <Select label="I answer questions in" value={answerLang} onChange={(e) => setAnswerLang(e.target.value)}>
+              {LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code}>{l.label}</option>
+              ))}
+            </Select>
+            <Input
+              label="Bulbul voice (optional speaker id)"
+              value={speaker}
+              onChange={(e) => setSpeaker(e.target.value)}
+              placeholder="Leave blank for the model default"
+            />
+            <Input
+              label="Daily reading goal (minutes)"
+              type="number"
+              min={5}
+              max={240}
+              value={goal}
+              onChange={(e) => setGoal(Number(e.target.value))}
+            />
+            {error && <ErrorBanner message={error} />}
+            <Button type="submit" disabled={save.isPending} className="w-full">
+              {save.isPending ? "Saving…" : "Continue to dashboard"}
+            </Button>
+          </Card>
+        </form>
+      </div>
+    </Shell>
+  );
+}
