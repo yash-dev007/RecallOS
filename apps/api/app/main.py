@@ -12,7 +12,7 @@ from sqlalchemy import text
 from app.core.config import get_settings
 from app.db.session import engine, init_db
 from app.prompts import MOCK_BANNER
-from app.routes import auth
+from app.routes import auth, books, tutor
 
 settings = get_settings()
 
@@ -34,6 +34,8 @@ app.add_middleware(
 
 API = "/api/v1"
 app.include_router(auth.router, prefix=API)
+app.include_router(books.router, prefix=API)
+app.include_router(tutor.router, prefix=API)
 
 
 @app.get("/api/v1/health/live")
