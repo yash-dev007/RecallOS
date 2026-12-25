@@ -57,7 +57,7 @@ export function Input({
       {label && <span className="mb-1.5 block text-sm font-medium text-charcoal/80">{label}</span>}
       <input
         {...props}
-        className="w-full rounded-lg border border-charcoal/15 bg-white px-3 py-2 text-sm focus:border-forest focus:outline-none"
+        className="w-full rounded-xl border border-charcoal/15 bg-white px-3.5 py-2.5 text-sm transition-colors focus:border-forest focus:outline-none focus:ring-3 focus:ring-forest/12"
       />
     </label>
   );
@@ -117,7 +117,7 @@ export function EmptyState({ title, children }: { title: string; children?: Reac
 
 export function ErrorBanner({ message }: { message: string }) {
   return (
-    <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+    <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
       {message}
     </div>
   );

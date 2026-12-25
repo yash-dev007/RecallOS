@@ -1,17 +1,17 @@
 @import "tailwindcss";
 
 @theme {
-  --color-ivory: #fafbfe;
-  --color-charcoal: #172238;
-  --color-forest: #2357bb;
-  --color-forest-deep: #163a80;
+  --color-ivory: #fffdf7;
+  --color-charcoal: #122343;
+  --color-forest: #174fc1;
+  --color-forest-deep: #103889;
   --color-sage: #e3edff;
   --color-sage-soft: #f2f6fd;
   --color-night: #121815;
   --color-night-panel: #1c2420;
   --color-amber-warn: #904710;
   --font-sans: "Matter", "Segoe UI", "Noto Sans Devanagari", "Nirmala UI", system-ui, sans-serif;
-  --font-display: "Season Mix", "Sitka Display", Georgia, "Noto Serif Devanagari", "Nirmala UI", serif;
+  --font-display: Georgia, "Noto Serif Devanagari", "Nirmala UI", serif;
   --font-serif: "Source Serif 4", Georgia, "Times New Roman", serif;
 }
 
@@ -75,7 +75,7 @@ button:disabled { cursor: not-allowed; }
 .select-field {
   position: relative;
   display: block;
-  color: #174fc1;
+  color: var(--color-forest);
 }
 .select-field > svg {
   position: absolute;
@@ -92,7 +92,7 @@ button:disabled { cursor: not-allowed; }
   width: 100%;
   min-height: 46px;
   padding: 10px 40px 10px 42px;
-  color: #122343;
+  color: var(--color-charcoal);
   background: white;
   border: 1px solid #b8c7df;
   border-radius: 12px;
@@ -106,7 +106,7 @@ button:disabled { cursor: not-allowed; }
 }
 .select-field[data-kind="counter"] select {
   text-indent: -9999px;
-  background-color: #f2f6fd;
+  background-color: var(--color-sage-soft);
 }
 .select-field option { text-indent: 0; }
 .compact-value {
@@ -116,7 +116,7 @@ button:disabled { cursor: not-allowed; }
   text-align: center;
   pointer-events: none;
   font-weight: 600;
-  color: #174fc1;
+  color: var(--color-forest);
   font-size: 14px;
 }
 .select-field select:enabled:hover {
@@ -124,11 +124,11 @@ button:disabled { cursor: not-allowed; }
   border-color: #7898d6;
 }
 .select-field select:focus-visible, .language select:focus-visible {
-  outline: 2px solid #174fc1;
+  outline: 2px solid var(--color-forest);
   outline-offset: 3px;
 }
 .select-field select:open {
-  border-color: #174fc1;
+  border-color: var(--color-forest);
   box-shadow: 0 0 0 4px #174fc115;
 }
 :is(.select-field, .language) select:open + svg {

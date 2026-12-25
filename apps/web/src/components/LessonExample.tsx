@@ -195,9 +195,9 @@ export function LessonExample({ signedIn }: { signedIn: boolean }) {
                         <Image src="/whale.webp" alt="" width={160} height={128} priority unoptimized />
                       </div>
                       <div>
-                        <p className="text-sm">Marine Biology.pdf</p>
+                        <p className="text-sm text-charcoal/70">Marine Biology.pdf</p>
                         <h3>How whales breathe</h3>
-                        <p className="text-sm">Chapter 2 · Page 14</p>
+                        <p className="text-sm text-charcoal/70">Chapter 2 · Page 14</p>
                       </div>
                     </div>
                     <blockquote>Whales spend their lives in water. <mark>Unlike fish, whales must surface periodically for pulmonary respiration.</mark></blockquote>
@@ -206,7 +206,7 @@ export function LessonExample({ signedIn }: { signedIn: boolean }) {
                   {id === "example" && <>
                     <blockquote>“Unlike fish, whales must surface periodically for pulmonary respiration.”</blockquote>
                     <div className="explanation">
-                      <div className="flex flex-wrap items-center justify-between text-sm font-semibold text-forest">
+                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm font-semibold text-forest">
                         In simpler words {language}
                       </div>
                       <p lang={sample.code} aria-live="polite">{sample.text}</p>
