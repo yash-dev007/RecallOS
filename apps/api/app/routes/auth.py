@@ -1,0 +1,155 @@
+"""Identity routes. Local email/password dev auth; Supabase JWTs are accepted
+by `get_current_user` when SUPABASE_JWT_SECRET is set (spec §11)."""
+
+from __future__ import annotations
+
+import time
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from app.core.security import (
+    create_access_token,
+    get_current_user,
+    hash_password,
+    token_digest,
+    verify_password,
+)
+from app.db.session import get_db
+from app.models import (
+    AiUsageEvent,
+    Concept,
+    Conversation,
+    Profile,
+    RevokedSession,
+    UserPreference,
+    VoiceSession,
+)
+from app.schemas import LoginRequest, PreferencesPatch, RegisterRequest
+from app.services.documents.pdf import remove_pdf
+
+router = APIRouter(tags=["identity"])
+
+
+def _ensure_preferences(db: Session, user: Profile) -> UserPreference:
+    pref = db.scalar(select(UserPreference).where(UserPreference.user_id == user.id))
+    if pref is None:
+        pref = UserPreference(user_id=user.id)
+        db.add(pref)
+        db.commit()
+        db.refresh(pref)
+    return pref
+
+
+def _profile_out(db: Session, user: Profile) -> dict:
+    pref = _ensure_preferences(db, user)
+    return {
+        "id": user.id,
+        "email": user.email,
+        "display_name": user.display_name,
+        "has_mock_history": db.scalar(
+            select(AiUsageEvent.id)
+            .where(
+                AiUsageEvent.user_id == user.id,
+                AiUsageEvent.mode == "mock",
+                AiUsageEvent.capability.in_(("questions", "evaluation")),
+                AiUsageEvent.ok.is_(True),
+            )
+            .limit(1)
+        )
+        is not None,
+        "preferences": {
+            "book_language": pref.book_language,
+            "explanation_language": pref.explanation_language,
+            "answer_language": pref.answer_language,
+            "tts_speaker": pref.tts_speaker,
+            "timezone": pref.timezone,
+            "daily_goal_minutes": pref.daily_goal_minutes,
+            "onboarded": pref.onboarded,
+        },
+    }
+
+
+@router.post("/auth/register", status_code=status.HTTP_201_CREATED)
+def register(body: RegisterRequest, db: Session = Depends(get_db)) -> dict:
+    existing = db.scalar(select(Profile).where(Profile.email == body.email.lower()))
+    if existing:
+        raise HTTPException(status.HTTP_409_CONFLICT, "An account with this email already exists")
+    user = Profile(
+        id=str(uuid.uuid4()),
+        email=body.email.lower(),
+        password_hash=hash_password(body.password),
+        display_name=body.display_name,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    _ensure_preferences(db, user)
+    token = create_access_token(user.id, user.email)
+    return {"access_token": token, "token_type": "bearer", "user": _profile_out(db, user)}
+
+
+@router.post("/auth/login")
+def login(body: LoginRequest, db: Session = Depends(get_db)) -> dict:
+    user = db.scalar(select(Profile).where(Profile.email == body.email.lower()))
+    if (
+        user is None
+        or not user.password_hash
+        or not verify_password(body.password, user.password_hash)
+    ):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or password")
+    token = create_access_token(user.id, user.email)
+    return {"access_token": token, "token_type": "bearer", "user": _profile_out(db, user)}
+
+
+@router.post("/auth/logout", status_code=204)
+def logout(
+    request: Request, user: Profile = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    db.execute(delete(RevokedSession).where(RevokedSession.expires_at <= int(time.time())))
+    digest = token_digest(request.headers["authorization"][7:])
+    db.merge(RevokedSession(digest=digest, expires_at=request.state.token_expiry))
+    db.commit()
+
+
+@router.get("/me")
+def me(user: Profile = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
+    return _profile_out(db, user)
+
+
+@router.patch("/me/preferences")
+def patch_preferences(
+    body: PreferencesPatch,
+    user: Profile = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    pref = _ensure_preferences(db, user)
+    for field in (
+        "book_language",
+        "explanation_language",
+        "answer_language",
+        "tts_speaker",
+        "timezone",
+        "daily_goal_minutes",
+        "onboarded",
+    ):
+        value = getattr(body, field)
+        if value is not None:
+            setattr(pref, field, value)
+    if body.display_name is not None:
+        user.display_name = body.display_name
+    db.commit()
+    return _profile_out(db, user)
+
+
+@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
+def delete_me(user: Profile = Depends(get_current_user), db: Session = Depends(get_db)) -> None:
+    files = [book.storage_path for book in user.books]
+    for model in (Concept, Conversation, VoiceSession, AiUsageEvent):
+        db.execute(delete(model).where(model.user_id == user.id))
+    db.delete(user)
+    db.commit()
+    for path in files:
+        remove_pdf(path)

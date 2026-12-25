@@ -1,0 +1,261 @@
+"use client";
+
+import { useRef, useState } from "react";
+import Link from "next/link";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { BookOpen, Brain, Loader2, Search, Trash2, Upload } from "lucide-react";
+import { api, apiFetch, type Book } from "@/lib/api";
+import { Shell } from "@/components/Shell";
+import { Dictation } from "@/components/Dictation";
+import { Badge, Button, Card, EmptyState, ErrorBanner, Input, Select } from "@/components/ui";
+import { LANGUAGES } from "@/lib/format";
+
+const STATUS_TONE: Record<string, "sage" | "amber" | "red" | "forest"> = {
+  ready: "sage",
+  processing: "amber",
+  indexing: "amber",
+  ocr_required: "amber",
+  uploaded: "amber",
+  failed: "red",
+};
+
+export default function LibraryPage() {
+  const queryClient = useQueryClient();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [q, setQ] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [language, setLanguage] = useState("en-IN");
+
+  const books = useQuery<Book[]>({
+    queryKey: ["books", q],
+    queryFn: () => api.get<Book[]>(`/api/v1/books${q ? `?q=${encodeURIComponent(q)}` : ""}`),
+    refetchInterval: (query) => {
+      const data = query.state.data ?? [];
+      return data.some((b) => b.status !== "ready" && b.status !== "failed") ? 3000 : false;
+    },
+  });
+
+  async function onUpload(file: File | undefined) {
+    if (!file) return;
+    setError(null);
+    setUploading(true);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      await apiFetch<Book>(`/api/v1/books/upload?language=${encodeURIComponent(language)}`, { method: "POST", body: form });
+      await queryClient.invalidateQueries({ queryKey: ["books"] });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Upload failed");
+    } finally {
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  }
+
+  const retry = useMutation({
+    mutationFn: (id: string) => api.post(`/api/v1/books/${id}/retry`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["books"] }),
+    onError: (e) => setError(e instanceof Error ? e.message : "Retry failed"),
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: string) => api.delete(`/api/v1/books/${id}`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["books"] }),
+  });
+
+  return (
+    <Shell>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1>My <em>library</em></h1>
+          <p className="mt-1 max-w-lg text-sm text-charcoal/70">
+            In live mode, Sarvam Vision reads every page of your PDF. Only upload documents you have permission to share.
+          </p>
+        </div>
+        <div className="flex w-full flex-wrap items-end gap-2 sm:w-auto">
+          <Select label="PDF language" value={language} disabled={uploading}
+            onChange={(event) => setLanguage(event.target.value)}>
+            {LANGUAGES.map(({ code, label }) => <option key={code} value={code}>{label}</option>)}
+          </Select>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="application/pdf,.pdf"
+            className="hidden"
+            aria-label="Choose PDF"
+            onChange={(e) => onUpload(e.target.files?.[0])}
+          />
+          <Button onClick={() => fileRef.current?.click()} disabled={uploading}>
+            {uploading ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <Upload size={16} aria-hidden />}
+            {uploading ? "Uploading…" : "Upload PDF"}
+          </Button>
+        </div>
+      </div>
+
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+        <h2>Books &amp; notes</h2>
+        <label className="relative block w-full sm:w-72">
+          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-charcoal/40" aria-hidden />
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            aria-label="Search title or author" placeholder="Search title or author…"
+            className="w-full rounded-lg border border-charcoal/15 bg-white py-2 pl-9 pr-3 text-sm focus:border-forest focus:outline-none"
+          />
+        </label>
+      </div>
+
+      {error && (
+        <div className="mt-4">
+          <ErrorBanner message={error} />
+        </div>
+      )}
+
+      <div className="mt-6">
+        {books.isLoading ? (
+          <p className="flex items-center gap-2 text-sm text-charcoal/60">
+            <Loader2 size={16} className="animate-spin" aria-hidden /> Loading your library…
+          </p>
+        ) : books.isError ? (
+          <ErrorBanner message="Could not load your library. Refresh the page to try again." />
+        ) : books.data && books.data.length > 0 ? (
+          <div className="book-grid grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+            {books.data.map((book) => (
+              <Card key={book.id} className="flex flex-col">
+                <div className="flex items-center gap-4">
+                  <span className="book-spine" aria-hidden>{book.title.slice(0, 1)}</span>
+                  <div className="min-w-0 flex-1">
+                    <p className="line-clamp-2 text-lg font-semibold" title={book.title}>{book.title}</p>
+                    <p className="truncate text-sm text-charcoal/60">
+                      {book.author || "Unknown author"}
+                      {book.page_count ? ` · ${book.page_count} pages` : ""}
+                    </p>
+                    <Badge tone={STATUS_TONE[book.status] ?? "amber"}>{book.status.replace("_", " ")}</Badge>
+                  </div>
+                </div>
+                {book.status === "failed" && book.error_message && (
+                  <p className="mt-2 text-sm text-red-700">{book.error_message}</p>
+                )}
+                {book.status === "ocr_required" && (
+                  <p className="mt-2 text-sm text-amber-warn">
+                    Some pages look scanned. Text extraction may be partial until OCR runs.
+                  </p>
+                )}
+                <div className="mt-auto flex flex-wrap items-center gap-2 pt-5">
+                  <Link
+                    href={`/reader/${book.id}`}
+                    className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium ${
+                      book.status === "ready"
+                        ? "bg-forest text-white hover:bg-forest-deep"
+                        : "pointer-events-none bg-sage text-charcoal/50"
+                    }`}
+                  >
+                    <BookOpen size={15} aria-hidden /> Read
+                  </Link>
+                  <Link
+                    href={`/learn?bookId=${book.id}`}
+                    className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium ${
+                      book.status === "ready"
+                        ? "bg-sage text-forest-deep hover:bg-sage/70"
+                        : "pointer-events-none bg-sage text-charcoal/50"
+                    }`}
+                  >
+                    <Brain size={15} aria-hidden /> Brain Test
+                  </Link>
+                  {(book.status === "failed" || book.status === "ocr_required") && (
+                    <Button variant="secondary" onClick={() => retry.mutate(book.id)} disabled={retry.isPending}>
+                      Retry
+                    </Button>
+                  )}
+                  <button
+                    aria-label={`Delete ${book.title}`}
+                    onClick={() => {
+                      if (window.confirm(`Delete "${book.title}" and all its notes and revisions?`)) {
+                        remove.mutate(book.id);
+                      }
+                    }}
+                    className="ml-auto rounded-lg p-2 text-charcoal/50 hover:bg-red-50 hover:text-red-700"
+                  >
+                    <Trash2 size={16} aria-hidden />
+                  </button>
+                </div>
+              </Card>
+            ))}
+          </div>
+        ) : (
+          <EmptyState title={q ? "No matching books" : "Your library is empty"}>
+            {q ? "Try another title or author." : "Upload a PDF or paste your notes below to start reading."}
+          </EmptyState>
+        )}
+      </div>
+
+      <div className="mt-8">
+        <ManualBookHint />
+      </div>
+    </Shell>
+  );
+}
+
+function ManualBookHint() {
+  const [title, setTitle] = useState("");
+  const [text, setText] = useState("");
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const create = useMutation({
+    mutationFn: () => api.post<Book>("/api/v1/books", { title: title || "Untitled notes", text }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["books"] });
+      setOpen(false);
+      setText("");
+      setTitle("");
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "Could not create"),
+  });
+
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2>Type or dictate notes</h2>
+          <p className="text-sm text-charcoal/60">No PDF handy? Turn notes or an article into a readable book.</p>
+        </div>
+        <Button variant="secondary" onClick={() => setOpen((v) => !v)}>
+          {open ? "Close" : "Add text"}
+        </Button>
+      </div>
+      {open && (
+        <form
+          className="mt-4 space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            create.mutate();
+          }}
+        >
+          <Input label="Title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="My study notes" />
+          <label className="block">
+            <span className="mb-1.5 block text-sm font-medium text-charcoal/80">Text</span>
+            <textarea
+              required
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              rows={6}
+              className="w-full rounded-lg border border-charcoal/15 bg-white px-3 py-2 text-sm focus:border-forest focus:outline-none"
+              placeholder="Paste a chapter, article or your class notes…"
+            />
+          </label>
+          <Dictation setNote={setText} disabled={create.isPending} />
+          <p className="text-xs text-charcoal/70">Live mode sends recordings to Sarvam for dictation and saved passages for search indexing.</p>
+          {error && <ErrorBanner message={error} />}
+          <Button type="submit" disabled={create.isPending || text.trim().length < 40}>
+            {create.isPending ? "Creating…" : "Create book"}
+          </Button>
+          {text.trim().length > 0 && text.trim().length < 40 && (
+            <span className="ml-3 text-xs text-charcoal/50">Add at least a paragraph (40+ characters).</span>
+          )}
+        </form>
+      )}
+    </Card>
+  );
+}

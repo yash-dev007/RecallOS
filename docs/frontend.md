@@ -1,0 +1,71 @@
+[Guide](Guide.md) / Frontend
+
+# What the reader sees
+
+The frontend is the part that runs in a browser. It shows the page, collects a selection or an answer and displays the server’s response. Next.js gives each screen a URL. React updates the parts that change.
+
+```mermaid
+flowchart TD
+    A[Sample lesson] --> B[Register or sign in]
+    B --> C[First visit preferences]
+    C --> D[Overview]
+    B -->|Returning reader| D
+    D --> L[Library]
+    L --> R[Reader and tutor]
+    R --> T[Brain Test]
+    L --> T
+    T --> V[Daily Revision]
+    D --> V
+    D --> H[Analytics and Knowledge Graph]
+```
+
+## Screen guide
+
+| Address | What to try |
+|---|---|
+| `/` | Try the illustrated sample lesson before registering. It is separate from saved study records. |
+| `/register`, `/login` | Create an account or sign in using the shared account form. |
+| `/onboarding` | Choose separate languages for the book, explanations and spoken answers. |
+| `/dashboard` | Resume reading, check today’s goal and see what needs attention. |
+| `/library` | Search titles or authors, upload a PDF, type or dictate at least 40 characters or delete a book. |
+| `/reader/[bookId]` | Move by page or chapter, select text, consult the tutor, listen, bookmark, highlight or save notes. The ID identifies the open book. |
+| `/learn` | Start a Brain Test, submit an answer, inspect feedback or resume from Recent tests. |
+| `/revision` | Separate due items from future reviews. Recall the answer before checking it and rating yourself. |
+| `/knowledge` | Inspect suggested connections and their evidence. Look for **Proposed connections** and the **Saved** label. Nearby passages may appear when there is no match. |
+| `/analytics` | Compare reading activity, score distribution and recent reviews. |
+| `/settings` | Adjust preferences, time zone and goals, or manage the account. |
+
+## Language settings
+
+The reader uses the saved explanation language unless you change it on the page. The current website also saves three preferences that do not yet control every request.
+
+| Setting | Current behavior |
+|---|---|
+| Book language | Choose English, Hindi or Marathi in **PDF language** before uploading. The selector starts in English. Pasted notes use the API default, English. Mayura detects the source language when translating. |
+| Answer language | Brain Test uploads a recording without a language parameter. Live transcription relies on automatic detection. |
+| Bulbul speaker | The web player sends text and language only. The server selects the [Bulbul v4 Pro voice](sarvam-integration.md#read-aloud-with-bulbul-v4-pro). Changing the saved speaker in Settings does not change playback. |
+
+The reader requests speech in the reply language. Brain Test requests English playback for question prompts. In the reader, [dictation](sarvam-integration.md#dictate-a-note-or-question) appends to the current note or opens **Ask** with the new question. Saving and sending remain separate actions.
+
+## What survives a refresh?
+
+- **Saved on the server** — reading progress, annotations, submitted answers, unfinished tests and review dates.
+- **Saved in the browser** — the sign-in token shared by tabs in that browser profile.
+- **Temporary** — text you have typed but have yet to submit. A successful transcription may already have a server record before you edit it.
+
+The reader shows extracted text. This lets readers select words directly, but a printed table, illustration or multi-column layout may look different.
+
+## How a click reaches the server
+
+Select at least 12 characters so the reader captures the selection. For **Explain selection**, the reader sends the selected words, book ID, page and language through the [API client](../apps/web/src/lib/api.ts). The client adds the sign-in token. The response includes the explanation and any matched references. Choosing **Listen** makes a separate request.
+
+| Code | Responsibility |
+|---|---|
+| [Pages](../apps/web/src/app) | Screen layout, local input and actions |
+| [Shell](../apps/web/src/components/Shell.tsx) and [session hook](../apps/web/src/hooks/useSession.ts) | Signed-in navigation and session state |
+| [Providers](../apps/web/src/components/Providers.tsx) | TanStack Query shares server data. Pages refresh affected queries after changes such as adding a note. |
+| [Reading timer](../apps/web/src/hooks/useReadingSession.ts) | Tracks active reading and pauses after 90 seconds of inactivity |
+| [Recorder](../apps/web/src/hooks/useRecorder.ts) | Requests microphone access, measures input and stops at about 29 seconds. Typing remains available. |
+| [Shared controls](../apps/web/src/components/ui.tsx) | Reusable controls and feedback, including the mock-mode notice |
+
+[Design and accessibility](design.md) · [Server behavior](backend.md) · [Interpreting charts](memory.md)

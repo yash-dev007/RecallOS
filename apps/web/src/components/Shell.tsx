@@ -1,0 +1,108 @@
+"use client";
+
+import "./workspace.css";
+import { Brand } from "./Brand";
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useSession } from "@/hooks/useSession";
+import {
+  BarChart3,
+  BookOpen,
+  Brain,
+  CalendarClock,
+  GitBranch,
+  LayoutDashboard,
+  LogOut, Menu, X,
+  Settings,
+} from "lucide-react";
+import { MockBanner } from "@/components/ui";
+
+const NAV = [
+  { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
+  { href: "/library", label: "Library", icon: BookOpen },
+  { href: "/learn", label: "Brain Test", icon: Brain },
+  { href: "/revision", label: "Daily Revision", icon: CalendarClock },
+  { href: "/knowledge", label: "Knowledge Graph", icon: GitBranch },
+  { href: "/analytics", label: "Analytics", icon: BarChart3 },
+  { href: "/settings", label: "Settings", icon: Settings },
+];
+
+export function Shell({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const [open, setOpen] = useState(false);
+  const { profile, signedOut, logout, error } = useSession();
+
+  useEffect(() => {
+    if (signedOut) router.replace("/login");
+  }, [signedOut, router]);
+
+  if (error) return <button onClick={() => window.location.reload()}>Couldn’t load your account. Try again</button>;
+  if (!profile) return null;
+
+  const needsOnboarding = !profile.preferences.onboarded && pathname !== "/onboarding";
+
+  const navigation = NAV.map(({ href, label, icon: Icon }) => (
+    <Link key={href} href={href} onClick={() => setOpen(false)}
+      aria-current={pathname.startsWith(href) || (href === "/library" && pathname.startsWith("/reader/")) ? "page" : undefined}>
+      <Icon size={19} aria-hidden /> {label}
+    </Link>
+  ));
+
+  return (
+    <div className="workspace flex min-h-screen">
+      <aside className="study-rail hidden lg:flex">
+        <Link href="/dashboard" className="px-3"><Brand /></Link>
+        <nav className="study-nav" aria-label="Primary">{navigation}</nav>
+        <div className="rail-account">
+          <Link href="/settings" className="flex min-w-0 items-center gap-3">
+            <span className="avatar" aria-hidden>{(profile?.display_name || profile?.email || "R").slice(0, 1).toUpperCase()}</span>
+            <span className="min-w-0">
+              <span className="block truncate text-sm font-semibold">{profile?.display_name || "My account"}</span>
+              <span className="block truncate text-xs text-charcoal/70">{profile?.email}</span>
+            </span>
+          </Link>
+          <button onClick={logout} className="flex items-center gap-2 px-2 py-3 text-sm hover:text-forest">
+            <LogOut size={16} aria-hidden /> Log out
+          </button>
+        </div>
+      </aside>
+
+      <div className="min-w-0 flex-1">
+        <MockBanner />
+        <header className="study-mobile lg:hidden" onKeyDown={e => { if (e.key === "Escape") setOpen(false); }}>
+          <div className="flex items-center justify-between">
+            <Link href="/dashboard"><Brand /></Link>
+            <button aria-label="Navigation" aria-expanded={open} aria-controls="mobile-nav"
+              className="p-2" onClick={() => setOpen(!open)}>
+              {open ? <X /> : <Menu />}
+            </button>
+          </div>
+          <nav hidden={!open} className="study-nav" id="mobile-nav" aria-label="Mobile">
+            {navigation}
+            <button className="flex items-center gap-3 p-3 text-sm" onClick={logout}>
+              <LogOut size={17} aria-hidden /> Log out
+            </button>
+          </nav>
+        </header>
+        {needsOnboarding && (
+          <div className="border-b border-forest/10 bg-sage-soft px-4 py-2 text-sm">
+            Finish setting your language preferences —{" "}
+            <Link href="/onboarding" className="font-medium text-forest underline">
+              complete onboarding
+            </Link>
+          </div>
+        )}
+        <main className="study-main">
+          {profile.has_mock_history && (
+            <p className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+              This account includes simulated Brain Tests. Scores, review dates and graph activity include sample data.
+            </p>
+          )}
+          {children}
+        </main>
+      </div>
+    </div>
+  );
+}

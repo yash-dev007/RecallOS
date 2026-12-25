@@ -1,0 +1,507 @@
+"""Library, reader, progress and annotation routes (spec §11)."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC
+from pathlib import Path
+
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    UploadFile,
+    status,
+)
+from sqlalchemy import Select, case, delete, select, update
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.core.security import get_current_user
+from app.db.session import SessionLocal, get_db
+from app.models import (
+    Annotation,
+    Book,
+    BookPage,
+    Concept,
+    ConceptSource,
+    Conversation,
+    DocumentChunk,
+    ProcessingJob,
+    Profile,
+    ReadingProgress,
+    ReadingSession,
+)
+from app.schemas import (
+    AnnotationCreate,
+    BookCreate,
+    ManualText,
+    ReadingSessionCreate,
+    ReadingSessionPatch,
+)
+from app.services.documents.pdf import chunk_text, content_hash, process_book, remove_pdf
+from app.services.retrieval.embeddings import passage_vectors
+from app.services.sarvam.client import EMBEDDING_SIZE, SarvamUnavailable
+from app.services.serializers import book_out, chapter_out
+
+router = APIRouter(tags=["library"])
+
+
+def owned_book(db: Session, user: Profile, book_id: str) -> Book:
+    book = db.get(Book, book_id)
+    if book is None or book.owner_id != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Book not found")
+    return book
+
+
+def _process(book_id: str, job_id: str) -> None:
+    db = SessionLocal()
+    try:
+        book = db.get(Book, book_id)
+        job = db.get(ProcessingJob, job_id)
+        if book is not None and job is not None:
+            process_book(db, book, job)
+    finally:
+        db.close()
+
+
+def _enqueue(db: Session, book: Book, background: BackgroundTasks | None) -> ProcessingJob:
+    job = ProcessingJob(book_id=book.id, kind="pdf_ingest", status="queued")
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+    if background is not None:
+        background.add_task(_process, book.id, job.id)
+    return job
+
+
+@router.post("/books", status_code=status.HTTP_201_CREATED)
+def create_book(
+    body: BookCreate,
+    user: Profile = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    book = Book(
+        owner_id=user.id,
+        title=body.title,
+        author=body.author,
+        category=body.category,
+        language=body.language,
+        content_hash="manual-" + body.title.lower().replace(" ", "-"),
+    )
+    if body.text is not None:
+        if db.scalar(
+            select(Book.id).where(Book.owner_id == user.id, Book.content_hash == book.content_hash)
+        ):
+            raise HTTPException(
+                409, "A notes book with this title already exists. Choose another title."
+            )
+        _add_page(db, book, body.text, 1)
+    db.add(book)
+    db.commit()
+    db.refresh(book)
+    return book_out(book)
+
+
+@router.post("/books/upload", status_code=status.HTTP_201_CREATED)
+async def upload_book(
+    background: BackgroundTasks,
+    file: UploadFile = File(...),
+    language: str = Query("en-IN", pattern=r"^(?:[a-z]{2,3}-IN|indic)$"),
+    user: Profile = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    settings = get_settings()
+    data = await file.read(settings.max_upload_mb * 1024 * 1024 + 1)
+    if len(data) > settings.max_upload_mb * 1024 * 1024:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "File exceeds size limit")
+    if not data.startswith(b"%PDF-"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Only PDF files are accepted")
+    digest = content_hash(data)
+    duplicate = db.scalar(select(Book).where(Book.owner_id == user.id, Book.content_hash == digest))
+    if duplicate:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This PDF is already in your library")
+
+    settings.storage_dir.mkdir(parents=True, exist_ok=True)
+    stored = settings.storage_dir / f"{uuid.uuid4()}.pdf"
+    stored.write_bytes(data)
+
+    book = Book(
+        owner_id=user.id,
+        title=Path(file.filename or "book.pdf").stem.replace("_", " "),
+        language=language,
+        content_hash=digest,
+        storage_path=str(stored),
+        status="uploaded",
+    )
+    db.add(book)
+    db.commit()
+    db.refresh(book)
+    _enqueue(db, book, background)
+    return book_out(book)
+
+
+@router.get("/books")
+def list_books(
+    q: str = Query(""),
+    user: Profile = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    stmt = select(Book).where(Book.owner_id == user.id).order_by(Book.created_at.desc())
+    books = list(db.scalars(stmt))
+    if q:
+        needle = q.lower()
+        books = [b for b in books if needle in b.title.lower() or needle in b.author.lower()]
+    return [book_out(b) for b in books]
+
+
+@router.get("/books/{book_id}")
+def get_book(
+    book_id: str,
+    user: Profile = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    book = owned_book(db, user, book_id)
+    progress = db.scalar(
+        select(ReadingProgress).where(
+            ReadingProgress.user_id == user.id, ReadingProgress.book_id == book.id
+        )
+    )
+    out = book_out(book)
+    out["can_reindex"] = (
+        not get_settings().is_mock_ai
+        and book.status == "ready"
+        and db.scalar(_local_chunks(book).with_only_columns(DocumentChunk.id).limit(1)) is not None
+    )
+    out["progress"] = (
+        {"page": progress.page, "percent": progress.percent}
+        if progress
+        else {"page": 1, "percent": 0}
+    )
+    return out
+
+
+@router.delete("/books/{book_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_book(
+    book_id: str,
+    user: Profile = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    book = owned_book(db, user, book_id)
+    path = book.storage_path
+    sources = select(ConceptSource.concept_id)
+    db.execute(
+        delete(Conversation).where(Conversation.user_id == user.id, Conversation.book_id == book.id)
+    )
+    db.execute(
+        delete(Concept).where(
+            Concept.user_id == user.id,
+            Concept.id.in_(sources.where(ConceptSource.book_id == book.id)),
+            Concept.id.not_in(sources.where(ConceptSource.book_id != book.id)),
+        )
+    )
+    db.delete(book)
+    db.commit()
+    remove_pdf(path)
+
+
+@router.get("/books/{book_id}/status")
+def book_status(
+    book_id: str,
+    user: Profile = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    book = owned_book(db, user, book_id)
+    job = db.scalar(
+        select(ProcessingJob)
+        .where(ProcessingJob.book_id == book.id)
+        .order_by(ProcessingJob.created_at.desc())
+    )
+    return {
+        "status": book.status,
+        "error_message": book.error_message,
+        "page_count": book.page_count,
+        "job_status": job.status if job else None,
+    }
+
+
+@router.post("/books/{book_id}/retry", status_code=status.HTTP_202_ACCEPTED)
+def retry_book(
+    book_id: str,
+    background: BackgroundTasks,
+    user: Profile = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    book = owned_book(db, user, book_id)
+    if not book.storage_path or not Path(book.storage_path).is_file():
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "Source PDF is missing; re-upload the book"
+        )
+    claimed = db.scalar(
+        update(Book)
+        .where(
+            Book.id == book.id,
+            Book.owner_id == user.id,
+            Book.status.in_(["failed", "ocr_required"]),
+        )
+        .values(status="uploaded", error_message="")
+        .returning(Book.id)
+    )
+    if not claimed:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Only failed PDF jobs can be retried")
+    job = _enqueue(db, book, background)
+    return {"job_id": job.id, "status": job.status}
+
+
+@router.get("/books/{book_id}/chapters")
+def list_chapters(
+    book_id: str,
+    user: Profile = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    book = owned_book(db, user, book_id)
+    return [chapter_out(c) for c in book.chapters]
+
+
+@router.get("/books/{book_id}/pages/{page}")
+def get_page(
+    book_id: str,
+    page: int,
+    user: Profile = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    book = owned_book(db, user, book_id)
+    row = db.scalar(
+        select(BookPage).where(BookPage.book_id == book.id, BookPage.page_number == page)
+    )
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Page not found")
+    return {
+        "book_id": book.id,
+        "page": row.page_number,
+        "text": row.text,
+        "needs_ocr": row.needs_ocr,
+        "chapter_id": row.chapter_id,
+        "total_pages": book.page_count,
+    }
+
+
+def _local_chunks(book: Book) -> Select[tuple[DocumentChunk]]:
+    return select(DocumentChunk).where(
+        DocumentChunk.book_id == book.id,
+        DocumentChunk.owner_id == book.owner_id,
+        DocumentChunk.embedding[EMBEDDING_SIZE - 1].as_float().is_(None),
+    )
+
+
+def _index(pieces: list[str]) -> list[list[float]]:
+    try:
+        return passage_vectors(pieces)
+    except SarvamUnavailable as exc:
+        raise HTTPException(502, "Search indexing failed. Retry later.") from exc
+
+
+@router.post("/books/{book_id}/reindex")
+def reindex_book(
+    book_id: str,
+    user: Profile = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    book = owned_book(db, user, book_id)
+    if get_settings().is_mock_ai or book.status != "ready":
+        raise HTTPException(409, "Hosted search requires live mode and a ready book")
+    chunks = list(db.scalars(_local_chunks(book)))
+    vectors = _index([chunk.text for chunk in chunks])
+    for chunk, vector in zip(chunks, vectors, strict=True):
+        chunk.embedding = vector
+    db.commit()
+    return {"indexed": len(chunks)}
+
+
+@router.post("/books/{book_id}/chunks/manual", status_code=status.HTTP_201_CREATED)
+def add_manual_text(
+    book_id: str,
+    body: ManualText,
+    user: Profile = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    book = owned_book(db, user, book_id)
+    _add_page(db, book, body.text, body.page)
+    db.commit()
+    return book_out(book)
+
+
+def _add_page(db: Session, book: Book, text: str, page: int) -> None:
+    settings = get_settings()
+    pieces = chunk_text(text, settings.chunk_tokens, settings.chunk_overlap_tokens)
+    if not pieces:
+        raise HTTPException(422, "Enter some text first")
+    vectors = _index(pieces)
+    if book.id is None:
+        db.add(book)
+        db.flush()
+    existing = db.scalar(
+        select(BookPage).where(BookPage.book_id == book.id, BookPage.page_number == page)
+    )
+    if existing is None:
+        db.add(BookPage(book_id=book.id, page_number=page, text=text))
+    else:
+        existing.text = text
+    for i, (piece, vector) in enumerate(zip(pieces, vectors, strict=True)):
+        db.add(
+            DocumentChunk(
+                book_id=book.id,
+                owner_id=book.owner_id,
+                page_start=page,
+                page_end=page,
+                text=piece,
+                embedding=vector,
+                token_count=len(piece.split()),
+                ordinal=i,
+            )
+        )
+    book.page_count = max(book.page_count, page)
+    book.status = "ready"
+
+
+# --------------------------------------------------------------- reading state
+
+
+@router.post("/reading/sessions", status_code=status.HTTP_201_CREATED)
+def start_reading_session(
+    body: ReadingSessionCreate,
+    user: Profile = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    owned_book(db, user, body.book_id)
+    session = ReadingSession(user_id=user.id, book_id=body.book_id)
+    db.add(session)
+    db.commit()
+    db.refresh(session)
+    return {"id": session.id, "book_id": session.book_id}
+
+
+@router.patch("/reading/sessions/{session_id}")
+def patch_reading_session(
+    session_id: str,
+    body: ReadingSessionPatch,
+    user: Profile = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    # Take the session write lock before checking the turn count, including on SQLite.
+    minutes = body.minutes or 0.0
+    session = db.scalar(
+        update(ReadingSession)
+        .where(ReadingSession.id == session_id, ReadingSession.user_id == user.id)
+        .values(
+            minutes=case((ReadingSession.minutes < minutes, minutes), else_=ReadingSession.minutes)
+        )
+        .returning(ReadingSession)
+        .execution_options(populate_existing=True)
+    )
+    if session is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Reading session not found")
+    stale = body.pages_read is not None and body.pages_read < session.pages_read
+    if body.pages_read is not None and not stale:
+        session.pages_read = body.pages_read
+    if body.ended:
+        from datetime import datetime
+
+        session.ended_at = datetime.now(UTC)
+    if body.page is not None and not stale:
+        book = db.get(Book, session.book_id)
+        if not book or body.page > book.page_count:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Page outside this book")
+        progress = db.scalar(
+            select(ReadingProgress).where(
+                ReadingProgress.user_id == user.id, ReadingProgress.book_id == session.book_id
+            )
+        )
+        percent = (body.page / book.page_count * 100) if book and book.page_count else 0.0
+        if progress is None:
+            progress = ReadingProgress(
+                user_id=user.id, book_id=session.book_id, page=body.page, percent=percent
+            )
+            db.add(progress)
+        else:
+            progress.page = body.page
+            progress.percent = percent
+    db.commit()
+    return {"id": session.id, "pages_read": session.pages_read, "minutes": session.minutes}
+
+
+# --------------------------------------------------------------- annotations
+
+
+@router.post("/annotations", status_code=status.HTTP_201_CREATED)
+def create_annotation(
+    body: AnnotationCreate,
+    user: Profile = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    owned_book(db, user, body.book_id)
+    if body.kind not in {"bookmark", "highlight", "note"}:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "kind must be bookmark, highlight or note")
+    ann = Annotation(
+        user_id=user.id,
+        book_id=body.book_id,
+        kind=body.kind,
+        page=body.page,
+        quoted_text=body.quoted_text,
+        body=body.body,
+        color=body.color,
+    )
+    db.add(ann)
+    db.commit()
+    db.refresh(ann)
+    return {
+        "id": ann.id,
+        "kind": ann.kind,
+        "page": ann.page,
+        "quoted_text": ann.quoted_text,
+        "body": ann.body,
+    }
+
+
+@router.get("/books/{book_id}/annotations")
+def list_annotations(
+    book_id: str,
+    user: Profile = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    owned_book(db, user, book_id)
+    rows = db.scalars(
+        select(Annotation)
+        .where(Annotation.user_id == user.id, Annotation.book_id == book_id)
+        .order_by(Annotation.created_at.desc())
+    )
+    return [
+        {
+            "id": a.id,
+            "kind": a.kind,
+            "page": a.page,
+            "quoted_text": a.quoted_text,
+            "body": a.body,
+            "color": a.color,
+        }
+        for a in rows
+    ]
+
+
+@router.delete("/annotations/{annotation_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_annotation(
+    annotation_id: str,
+    user: Profile = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    ann = db.get(Annotation, annotation_id)
+    if ann is None or ann.user_id != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Annotation not found")
+    db.delete(ann)
+    db.commit()
+
+
+__all__ = ["owned_book", "router"]

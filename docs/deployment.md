@@ -1,0 +1,90 @@
+[Guide](Guide.md) / Setup and operations
+
+# Run and maintain RecallOS
+
+Choose one way to start RecallOS. Use [the launcher](../README.md#quick-start) for a demo, two terminals to debug individual services, or [Docker](#docker-and-background-work) for a separate PostgreSQL environment. They use the same default ports, so stop one setup before starting another.
+
+## Local setup
+
+Install Python 3.11 or newer, uv, Node.js and npm. The CI workflow uses Python 3.13 and Node 22. Start both terminals in the project root, the directory containing `run.py`. Check that `python --version`, `uv --version`, `node --version` and `npm --version` all work.
+
+The API defaults to SQLite and mock mode. For custom settings, copy [.env.example](../.env.example) to `.env` in the root only if no file exists. Use plain `KEY=value` lines without surrounding quotes. The API checks the root file first, then its working directory only if the root file is missing. Settings already exported in the process take priority.
+
+**Terminal 1 · API**
+
+```powershell
+cd apps/api
+uv sync --locked --extra dev
+uv run --no-sync uvicorn app.main:app --port 8000 --reload
+```
+
+**Terminal 2 · website**
+
+```powershell
+cd apps/web
+npm ci
+npm run dev
+```
+
+Open [the website](http://localhost:3000). Check [readiness](http://127.0.0.1:8000/api/v1/health/ready) for `status` equal to `ready` and `database` equal to `ok`. Inspect the JSON even if the HTTP request succeeded. This check does not contact Sarvam. Stop each server with Ctrl+C.
+
+Development writes its assets to `.next-dev`. Production builds and `npm run start` use `.next`. If a tab was open during the change, reload it to fetch the new development assets.
+
+## Settings that change behavior
+
+| Variable | Effect |
+|---|---|
+| `DATABASE_URL` | Defaults to `sqlite:///./recallos.db`. For PostgreSQL use `postgresql+psycopg://user:password@host:5432/database` and install the `postgres` extra. |
+| `STORAGE_DIR` | PDF directory, default `./data/books` relative to the server’s working directory |
+| `MAX_UPLOAD_MB`, `MAX_PDF_PAGES` | Defaults of 100 and 1,500 |
+| `AI_PROVIDER_MODE`, `SARVAM_*` | [Local simulations or live calls](sarvam-integration.md) |
+| `JWT_SECRET`, `JWT_TTL_MINUTES` | Server signing key and session lifetime, default 43,200 minutes |
+| `NEXT_PUBLIC_API_URL` | Browser-visible API origin, default `http://localhost:8000`. The launcher normally supplies `http://127.0.0.1:8000`. Set a custom value in the web process before starting or building. Editing the root `.env` alone does not configure Next.js. |
+| `SUPABASE_JWT_SECRET` | Optional additional shared signing secret for HTTP tokens. A valid external identity can create a local profile. PDF storage still uses the filesystem. |
+
+Restart after changing server settings. To use an existing PostgreSQL server, set `DATABASE_URL` and add `--extra postgres` to the **Terminal 1** sync command. For [optional local embeddings](models.md), add `--extra embeddings` to the same command. Keep the `--no-sync` launch command shown above so uv preserves the installed extras. The root launcher installs only the development extra.
+
+## Docker and background work
+
+The [Compose file](../compose.yaml) requires a root `.env`. If you skipped local setup, create this file from [.env.example](../.env.example) first. The database is behind the `postgres` profile. With Docker running, use these commands from the root.
+
+```powershell
+docker compose --profile postgres config --quiet
+docker compose --profile postgres up -d db
+docker compose --profile postgres exec db pg_isready -U recallos
+```
+
+Repeat the last check until PostgreSQL reports that it accepts connections. Then start the two application services.
+
+```powershell
+docker compose --profile postgres up --build api web
+```
+
+Open [the website](http://localhost:3000) and check [API readiness](http://localhost:8000/api/v1/health/ready).
+
+- **Data.** Compose overrides the API database URL. Local SQLite accounts and books stay separate. The `pgdata` volume holds PostgreSQL data and `apidata` holds files under `/data`. Keep `STORAGE_DIR` inside that mount.
+- **Shutdown.** Press Ctrl+C, then run `docker compose --profile postgres down` to stop the database and remove the containers while retaining the named volumes.
+- **Hosting.** These credentials and published ports are for development.
+
+The API already schedules PDF processing. The optional worker (`uv run --no-sync python -m app.workers.run_worker` from `apps/api`) polls queued jobs. Both paths claim a queued job with the same conditional database update. Use the same database, file location and AI settings for both. A process crash can leave a job running and requires operator review before resubmission.
+
+## Before a public release
+
+1. Set `APP_ENV=production`, a private `JWT_SECRET` and verified live settings. The application refuses mock mode and the development signing secret in production.
+2. Configure the deployed web origin in [the API’s allowed origins](../apps/api/app/main.py). The current list covers only local port 3000. Use HTTPS for the site and API, including microphone access outside localhost.
+3. Use persistent storage and private database credentials. Review [access and deletion](privacy.md), remove walkthrough accounts and test owner isolation.
+4. Back up the database and PDF directory at the same point in time. Test restoration in an isolated environment. Plan [schema changes](database.md) before upgrading.
+5. Run [release checks](testing.md) against a staging copy. Verify registration, upload, read, test and review. For rollback, pause writes, restore compatible application versions and verify the data schema. If restoring a snapshot is necessary, account for newer writes before replacing any records.
+
+## Troubleshooting
+
+| Symptom | First check |
+|---|---|
+| Port already in use | Check whether RecallOS is already running. For a busy API port, try `python run.py --backend-port 8001` and use 8001 for API links. Keep the web app on 3000 unless you also change the API’s allowed origins. |
+| Browser cannot load books | Check API readiness, browser API origin, allowed origins and sign-in. |
+| Upload succeeds but book fails | Read the book status error. Check encryption, page limits and access to the source file. In live mode check Vision access before retrying the entire PDF. |
+| Read aloud returns 502 | Confirm [Bulbul v4 Pro access](sarvam-integration.md#read-aloud-with-bulbul-v4-pro), check the model and speaker overrides, then restart the API after changes. |
+| Ready book produces no questions | Inspect extracted text. Try the [sample notes](demo.md) or a selectable PDF. |
+| Recording gives a placeholder | Check `ai_mode`. In mock mode type your answer. |
+| No review due immediately | Check **Coming up** and evaluation confidence. The first eligible answer creates a one-day interval. |
+| Review update conflicts | Reload the current schedule before rating again. |
