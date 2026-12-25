@@ -1,0 +1,56 @@
+.auth-page {
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  background: #fffdf7;
+  color: #122343;
+}
+.auth-page main {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 48%) 1fr;
+}
+.bookplate {
+  padding: clamp(28px, 4vw, 64px);
+  background: linear-gradient(#fffdf7, transparent 32%), url("/lighthouse.webp") center 66% / cover;
+}
+.bookplate span { font-size: 27px; }
+.auth-page section {
+  width: min(80%, 440px);
+  margin: auto;
+  padding-block: 48px;
+}
+.auth-page h1 {
+  font: 52px/1.06 Georgia, serif;
+  letter-spacing: -.05em;
+}
+.auth-page em { color: #174fc1; }
+.auth-page input {
+  height: 48px;
+  padding-inline: 15px;
+  border-radius: 12px;
+  font-size: 16px;
+}
+.auth-page input[autocomplete$=password] { padding-right: 48px; }
+.auth-page input:focus { box-shadow: 0 0 0 3px #174fc11c; }
+.auth-page input::placeholder { color: #65738b; }
+.auth-page button[type=submit] {
+  min-height: 52px;
+  font-size: 16px;
+  font-weight: 600;
+  gap: 14px;
+  background: #174fc1;
+  box-shadow: 0 5px 12px #16398621;
+}
+.auth-page button[type=submit]:hover { background: #103889; }
+@media (max-width: 880px) {
+
+  .bookplate { padding: 24px; background: none; }
+  .auth-page section { width: min(100% - 44px, 440px); padding-block: 20px 40px; }
+  .auth-page h1 { font-size: clamp(32px, 10vw, 50px); }
+  .auth-page main {
+    display: block;
+    background: url("/horizon.webp") bottom center / 100% auto no-repeat, linear-gradient(#fffdf7 68%, #edf4ff);
+    padding-bottom: 16vw;
+  }
+}

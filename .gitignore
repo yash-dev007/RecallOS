@@ -1,0 +1,37 @@
+# local challenge workflow
+/scripts/
+/docs/five-day-plan.md
+
+# dependencies
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+
+# env & secrets
+.env
+.env.local
+!.env.example
+
+# data / databases
+*.db
+data/
+apps/api/data/
+apps/api/recallos.db
+
+# next
+.next/
+out/
+next-env.d.ts
+
+# misc
+.DS_Store
+*.log
+.pytest_cache/
+.ruff_cache/
+coverage/
+playwright-report/
+test-results/
+.codegraph/
+/tmp/
+*.tsbuildinfo
