@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { getActiveSectionIndex } from "@/lib/scroll";
 
 const sections = [
   ["top", "Home"],
@@ -13,17 +14,28 @@ export function LandingNav() {
   const [active, setActive] = useState("top");
 
   useEffect(() => {
-    const targets = sections.map(([id]) => document.getElementById(id)).reverse();
+    const targets = sections.map(([id]) => document.getElementById(id));
+    let rafId = 0;
+
     function update() {
-      const current = targets.find(el => el && el.getBoundingClientRect().top <= window.innerHeight * .45);
-      setActive(current?.id ?? "top");
+      rafId = 0;
+      const threshold = window.innerHeight * 0.45;
+      const tops = targets.map(el => (el ? el.getBoundingClientRect().top : Number.POSITIVE_INFINITY));
+      const nextId = sections[getActiveSectionIndex(tops, threshold)][0];
+      setActive(prev => (prev === nextId ? prev : nextId));
     }
+
+    function scheduleUpdate() {
+      if (!rafId) rafId = requestAnimationFrame(update);
+    }
+
     update();
-    window.addEventListener("scroll", update, { passive: true });
-    window.addEventListener("resize", update);
+    window.addEventListener("scroll", scheduleUpdate, { passive: true });
+    window.addEventListener("resize", scheduleUpdate, { passive: true });
     return () => {
-      window.removeEventListener("scroll", update);
-      window.removeEventListener("resize", update);
+      cancelAnimationFrame(rafId);
+      window.removeEventListener("scroll", scheduleUpdate);
+      window.removeEventListener("resize", scheduleUpdate);
     };
   }, []);
 

@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, AudioLines, BookOpen, CalendarClock, Check, ChevronDown, FileText, Languages, Mic, Play, RotateCcw, Square, X } from "lucide-react";
+import { getActiveSectionIndex } from "@/lib/scroll";
 
 const samples = [
   { code: "en", label: "English", text: "Whales breathe air through a blowhole on top of their head. Like us, they have lungs, so they need to come up for air." },
@@ -31,6 +32,34 @@ const steps = [
 ];
 
 const choices = ["To filter oxygen through gills", "To fill their lungs with air", "To drink seawater"];
+
+const WAVEFORM_BARS = Array.from({ length: 50 }, (_, i) => {
+  const h = 2 + Math.round(Math.abs(Math.sin(i * 0.28) * Math.cos(i * 1.9)) * 16);
+  return {
+    d: `M${2 + i * 4} ${20 - h}v${2 * h}`,
+    delay: `${-i * 65}ms`,
+  };
+});
+
+function LanguageSelect({
+  label,
+  value,
+  onSelect,
+}: {
+  label: string;
+  value: string;
+  onSelect: (index: number) => void;
+}) {
+  return (
+    <label className="language">
+      <Languages size={17} aria-hidden />
+      <select aria-label={label} value={value} onChange={e => onSelect(e.target.selectedIndex)}>
+        {samples.map(item => <option lang={item.code} key={item.code} value={item.code}>{item.label}</option>)}
+      </select>
+      <ChevronDown size={14} aria-hidden />
+    </label>
+  );
+}
 function Narration({ sample }: { sample: typeof samples[number] }) {
   const current = useRef<SpeechSynthesisUtterance | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -106,10 +135,9 @@ function Narration({ sample }: { sample: typeof samples[number] }) {
       <div className="sample-track">
         <span>How whales breathe</span>
         <svg className="waveform" data-playing={playing} viewBox="0 0 200 40" preserveAspectRatio="none" aria-hidden>
-          {Array.from({ length: 50 }, (_, i) => {
-            const h = 2 + Math.round(Math.abs(Math.sin(i * .28) * Math.cos(i * 1.9)) * 16);
-            return <path key={i} d={`M${2 + i * 4} ${20 - h}v${2 * h}`} style={{ animationDelay: `${-i * 65}ms` }} />;
-        })}
+          {WAVEFORM_BARS.map((bar, i) => (
+            <path key={i} d={bar.d} style={{ animationDelay: bar.delay }} />
+          ))}
         </svg>
       </div>
       <div role="status" className="transcript">
@@ -137,33 +165,34 @@ export function LessonExample({ signedIn }: { signedIn: boolean }) {
   }
 
   useEffect(() => {
-    const scenes = tour.current!.querySelectorAll<HTMLElement>(".scene");
-    const header = document.querySelector(".landing-header")!;
+    const scenes = Array.from(tour.current!.querySelectorAll<HTMLElement>(".scene"));
+    const header = document.querySelector(".landing-header");
+    let rafId = 0;
+
     function updateStep() {
-      const center = (window.innerHeight + header.getBoundingClientRect().bottom) / 2;
-      let active = 0;
-      scenes.forEach((scene, i) => {
-        if (scene.getBoundingClientRect().top <= center) active = i;
-      });
-      setStep(active);
+      rafId = 0;
+      const headerBottom = header ? header.getBoundingClientRect().bottom : 0;
+      const center = (window.innerHeight + headerBottom) / 2;
+      const active = getActiveSectionIndex(
+        scenes.map(scene => scene.getBoundingClientRect().top),
+        center
+      );
+      setStep(prev => (prev === active ? prev : active));
     }
+
+    function scheduleUpdate() {
+      if (!rafId) rafId = requestAnimationFrame(updateStep);
+    }
+
     updateStep();
-    window.addEventListener("scroll", updateStep, { passive: true });
-    window.addEventListener("resize", updateStep);
+    window.addEventListener("scroll", scheduleUpdate, { passive: true });
+    window.addEventListener("resize", scheduleUpdate, { passive: true });
     return () => {
-      window.removeEventListener("scroll", updateStep);
-      window.removeEventListener("resize", updateStep);
+      cancelAnimationFrame(rafId);
+      window.removeEventListener("scroll", scheduleUpdate);
+      window.removeEventListener("resize", scheduleUpdate);
     };
   }, []);
-  const language = (
-    <label className="language">
-      <Languages size={17} aria-hidden />
-      <select aria-label="Lesson language" value={sample.code} onChange={e => setSample(samples[e.target.selectedIndex])}>
-        {samples.map(item => <option lang={item.code} key={item.code} value={item.code}>{item.label}</option>)}
-      </select>
-      <ChevronDown size={14} aria-hidden />
-    </label>
-  );
 
   return (
     <>
@@ -185,7 +214,7 @@ export function LessonExample({ signedIn }: { signedIn: boolean }) {
           <Image src="/whale.webp" alt="A humpback whale leaps from the waves on the pages of an open book" width={1402} height={1122} priority unoptimized />
           <figcaption className="player">
             <Narration key={sample.code} sample={sample} />
-            {language}
+            <LanguageSelect label="Sample audio language" value={sample.code} onSelect={i => setSample(samples[i])} />
           </figcaption>
         </figure>
       </section>
@@ -221,7 +250,7 @@ export function LessonExample({ signedIn }: { signedIn: boolean }) {
                     <div className="source">
                       <div className="cover">
                         Marine Biology
-                        <Image src="/whale.webp" alt="" width={160} height={128} priority unoptimized />
+                        <Image src="/whale.webp" alt="" width={160} height={128} unoptimized />
                       </div>
                       <div>
                         <p className="text-sm text-charcoal/70">Marine Biology.pdf</p>
@@ -236,7 +265,7 @@ export function LessonExample({ signedIn }: { signedIn: boolean }) {
                     <blockquote>“Unlike fish, whales must surface periodically for pulmonary respiration.”</blockquote>
                     <div className="explanation">
                       <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm font-semibold text-forest">
-                        In simpler words {language}
+                        In simpler words <LanguageSelect label="Explanation language" value={sample.code} onSelect={i => setSample(samples[i])} />
                       </div>
                       <p lang={sample.code} aria-live="polite">{sample.text}</p>
                     </div>
@@ -254,13 +283,15 @@ export function LessonExample({ signedIn }: { signedIn: boolean }) {
                     ))}
                   </>}
                   {id === "review" && <>
-                    <h3>{answer === undefined ? "What makes an answer complete?" : answer === 1 ? "Correct. You remembered why." : "Not quite. Let’s revisit breathing."}</h3>
-                    {answer !== undefined && <p className="mb-3">You chose “{choices[answer]}”.</p>}
-                    <p>Whales have lungs. They breathe air through a blowhole at the surface. Fish use gills to get oxygen from water.</p>
-                    <div className="revision">
-                      <CalendarClock size={22} aria-hidden />
-                      <div><strong>{answer === undefined ? "Your next review" : answer === 1 ? "Review later" : "Review sooner"}</strong>
-                        <p>{answer === undefined ? "Try the question to see how your answer changes the timing." : answer === 1 ? "You recalled the role of the lungs, so you can wait longer before practicing this idea again." : "Practice the difference between lungs and gills again while the explanation is fresh."}</p>
+                    <div aria-live="polite">
+                      <h3>{answer === undefined ? "What makes an answer complete?" : answer === 1 ? "Correct. You remembered why." : "Not quite. Let’s revisit breathing."}</h3>
+                      {answer !== undefined && <p className="mb-3">You chose “{choices[answer]}”.</p>}
+                      <p>Whales have lungs. They breathe air through a blowhole at the surface. Fish use gills to get oxygen from water.</p>
+                      <div className="revision">
+                        <CalendarClock size={22} aria-hidden />
+                        <div><strong>{answer === undefined ? "Your next review" : answer === 1 ? "Review later" : "Review sooner"}</strong>
+                          <p>{answer === undefined ? "Try the question to see how your answer changes the timing." : answer === 1 ? "You recalled the role of the lungs, so you can wait longer before practicing this idea again." : "Practice the difference between lungs and gills again while the explanation is fresh."}</p>
+                        </div>
                       </div>
                     </div>
                     <button type="button" className="next" onClick={() => {

@@ -25,6 +25,7 @@ export default function LandingPage() {
   const start = profile ? "/dashboard" : "/register";
   return (
     <LandingScroll>
+      <a href="#main-content" className="skip-link">Skip to main content</a>
       <header className="landing-header">
         <div className="landing-frame mx-auto grid grid-cols-[1fr_auto] items-center gap-3 px-5 md:grid-cols-[auto_1fr_auto]">
           <a href="#top" className="wordmark" aria-label="RecallOS home"><Brand /></a>
@@ -47,7 +48,7 @@ export default function LandingPage() {
           )}
         </div>
       </header>
-      <main>
+      <main id="main-content" tabIndex={-1}>
         {logoutNotice && (
           <div className="landing-frame mx-auto px-5 pt-4">
             <FeedbackBanner tone="warning" message={logoutNotice} onDismiss={clearLogoutNotice} />
