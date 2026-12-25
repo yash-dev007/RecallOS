@@ -1,0 +1,50 @@
+# RecallOS local stack. Requires a running Docker engine.
+# Usage: docker compose up --build
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: recallos
+      POSTGRES_PASSWORD: recallos
+      POSTGRES_DB: recallos
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    profiles: ["postgres"]
+
+  api:
+    build: ./apps/api
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://recallos:recallos@db:5432/recallos
+    ports:
+      - "8000:8000"
+    volumes:
+      - apidata:/data
+    depends_on:
+      - db
+
+  worker:
+    build: ./apps/api
+    command: python -m app.workers.run_worker
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://recallos:recallos@db:5432/recallos
+    volumes:
+      - apidata:/data
+    depends_on:
+      - db
+
+  web:
+    build: ./apps/web
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+
+volumes:
+  pgdata:
+  apidata:
