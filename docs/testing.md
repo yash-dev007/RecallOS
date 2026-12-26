@@ -87,7 +87,8 @@ npm run build
 | Deny microphone permission | A typed answer remains possible |
 | In a fresh mock test, answer the first sample question with “unsure” | The answer is saved and the review date stays unchanged |
 | Open a due review, rate it and reload | The new date and history entry persist |
-| Use a keyboard and a narrow screen with Marathi text | Controls remain reachable and characters remain legible |
+| Use a keyboard and a narrow screen with text in several supported languages (for example Marathi, Tamil and Bengali) | Controls remain reachable and characters remain legible |
+| Set the book, explanation and answer languages to different Indian languages, then reload | Preferences persist, pickers show native-script labels and the reader replies in the chosen explanation language |
 | Delete a disposable book | Verify removal of associated records and the original file |
 
 ## Checks requiring separate evidence

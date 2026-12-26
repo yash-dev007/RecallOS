@@ -7,12 +7,18 @@ The [Python client](../apps/api/app/services/sarvam/client.py) chooses a local r
 | Task | Mock behavior | Live model and POST path |
 |---|---|---|
 | Explain, generate questions, grade and follow up | Templates and local exercises | `sarvam-105b` at `/v2/chat/completions` |
-| Translate | Limited Marathi glossary. Hindi gets a label and the original text. | `mayura:v1` at `/translate` |
+| Translate | Marathi glossary. Every other Indian language gets a native-script mock label and the original text. | `mayura:v1` at `/translate` |
 | Read aloud | Browser speech if available | `bulbul:v4-pro` at `/text-to-speech` |
 | Turn speech into text | Editable placeholder | `saaras:v4` at `/speech-to-text` |
 | Draft notes and questions | Sample text | `dictate-v1` at `/v2/dictate` |
 | Index and search new books | Local embeddings | `embeddinggemma-2` at `/v2/embeddings` |
 | Read every PDF page | Extract local text and flag sparse pages | Sarvam Vision at `/doc-ai/v1/job/parse` |
+
+## Supported languages
+
+The app supports 11 languages end to end: English (`en-IN`) plus Bengali (`bn-IN`), Gujarati (`gu-IN`), Hindi (`hi-IN`), Kannada (`kn-IN`), Malayalam (`ml-IN`), Marathi (`mr-IN`), Odia (`od-IN`), Punjabi (`pa-IN`), Tamil (`ta-IN`) and Telugu (`te-IN`). The web list is in [`format.ts`](../apps/web/src/lib/format.ts); the API mirror is [`languages.py`](../apps/api/app/languages.py), and requests outside this set are rejected with HTTP 422. PDF upload additionally accepts Sarvam Vision's generic `indic` OCR mode.
+
+The same codes are sent to Mayura (translation), Bulbul (speech), the tutor model (explanations) and Vision Parse (the book's PDF language). Live speech-to-text and Dictate still rely on automatic language detection, so a recording's stored language label may not match what was spoken. Browser read-aloud in mock mode uses the device's voices and may not have one for every language.
 
 ## Dictate a note or question
 
@@ -79,7 +85,7 @@ uv run --no-sync python -m app.diagnostics
 
 ## Implementation limits
 
-- The tutor requests automatic source detection with [Mayura](https://docs.sarvam.ai/api/api-guides-tutorials/models/mayura). Each translation request contains up to 1,000 characters. Choose the target language in the reader.
+- The tutor requests automatic source detection with [Mayura](https://docs.sarvam.ai/api/api-guides-tutorials/models/mayura). Each translation request contains up to 1,000 characters. Choose any supported target language in the reader.
 - Choose the PDF language in the library. Live uploads send all pages in batches of up to 20 to [Vision Parse](https://docs.sarvam.ai/api-reference/doc-ai/job/parse). The client polls each job for up to ten minutes and orders [JSON results](https://docs.sarvam.ai/doc-ai/parse/response-format) by page number and block reading order. Partial jobs, missing pages and wholly empty results fail before indexing. Retry resends the full book and can incur additional charges. Existing books are unchanged.
 - A live failure can return HTTP 502. The browser speech fallback belongs to mock mode. To return to local demonstrations, set `AI_PROVIDER_MODE=mock` in development and restart.
 - Production settings reject mock mode. [Testing](testing.md) separates local results from live checks.

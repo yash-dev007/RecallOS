@@ -24,7 +24,7 @@ Use orange sparingly. Keep information visible without relying on color alone. P
 - Use Georgia with Times New Roman and serif fallbacks for public display headings. Keep the weight regular. Use blue italics for a short, meaningful phrase. The hero reads “Read it. Say it back.”
 - Use the shared sans-serif stack in [globals.css](../apps/web/src/app/globals.css) for controls and explanations. Keep the restored system fallbacks. The project does not bundle the Sarvam website fonts.
 - Aim for 16–19px body text with 1.55–1.7 line height. Keep long explanations under 65 characters per line. Use 16px form inputs and persistent labels.
-- Preserve Hindi and Marathi glyphs and vowel marks. Set the language on translated passages. Avoid tight letter spacing on Devanagari and test real sentences at narrow widths.
+- Preserve glyphs and vowel marks in every supported Indic script (Devanagari, Bengali, Gujarati, Gurmukhi, Kannada, Malayalam, Odia, Tamil and Telugu). Set the language on translated passages. Avoid tight letter spacing and test real sentences at narrow widths.
 
 ## Layout and interaction
 

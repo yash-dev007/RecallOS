@@ -41,7 +41,7 @@ The reader uses the saved explanation language unless you change it on the page.
 
 | Setting | Current behavior |
 |---|---|
-| Book language | Choose English, Hindi or Marathi in **PDF language** before uploading. The selector starts in English. Pasted notes use the API default, English. Mayura detects the source language when translating. |
+| Book language | Choose any of the 11 supported languages (English and Bengali, Gujarati, Hindi, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil or Telugu) in **PDF language** before uploading. The selector starts in English. Pasted notes use the API default, English. Mayura detects the source language when translating. |
 | Answer language | Brain Test uploads a recording without a language parameter. Live transcription relies on automatic detection. |
 | Bulbul speaker | The web player sends text and language only. The server selects the [Bulbul v4 Pro voice](sarvam-integration.md#read-aloud-with-bulbul-v4-pro). Changing the saved speaker in Settings does not change playback. |
 

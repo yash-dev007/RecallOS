@@ -25,11 +25,26 @@ In the [sample lesson](docs/demo.md), answering **evaporation** earns 100 in moc
 | Feature | What you can do |
 |---|---|
 | **Library and reader** | Upload a PDF, paste text or dictate notes. Resume at your saved page, highlight text and ask a question by voice. |
-| **Multilingual tutor** | Ask for explanations, translations and examples in English, Hindi or Marathi. Listen to a reply. |
+| **Multilingual tutor** | Ask for explanations, translations and examples in English or any of 10 Indian languages. Listen to a reply. |
 | **Brain Test** | Type an answer or correct a voice transcript before submitting. Compare feedback with the source passage. |
 | **Daily Revision** | Practise what is due, rate your recall and see when each idea will return. |
 | **Knowledge Graph** | Compare passages across books before accepting a suggested connection. |
 | **Analytics** | Track reading time separately from recall scores and review history. |
+
+## Languages
+
+RecallOS supports **11 languages**: English plus the 10 Indian languages Sarvam serves. You choose each purpose separately — the language of a book/PDF, the language of tutor explanations and the language of spoken answers — during onboarding and in **Settings**. Unsupported codes are rejected by the API.
+
+| Code | Language | Code | Language |
+|---|---|---|---|
+| `en-IN` | English | `ml-IN` | Malayalam (മലയാളം) |
+| `bn-IN` | Bengali (বাংলা) | `mr-IN` | Marathi (मराठी) |
+| `gu-IN` | Gujarati (ગુજરાતી) | `od-IN` | Odia (ଓଡ଼ିଆ) |
+| `hi-IN` | Hindi (हिन्दी) | `pa-IN` | Punjabi (ਪੰਜਾਬੀ) |
+| `kn-IN` | Kannada (ಕನ್ನಡ) | `ta-IN` | Tamil (தமிழ்) |
+| | | `te-IN` | Telugu (తెలుగు) |
+
+Live translation, explanation and speech use these codes with Sarvam Mayura, Sarvam-105B and Bulbul. In mock mode, Marathi uses a small glossary and every other Indian language returns a labelled mock response; read-aloud falls back to your browser's voices, which vary by device and language. Bundled demo text on the landing page is available in all 11 languages.
 
 ## Quick start
 
@@ -57,7 +72,7 @@ Check the [active mode](http://127.0.0.1:8000/api/v1/health/live) before a demo.
 | Capability | Mock mode | Live mode |
 |---|---|---|
 | Explanations, questions and feedback | Templates, exercises and keyword checks | Sarvam 105B |
-| Translation | Limited Marathi glossary | Mayura v1 with source language detection |
+| Translation | Marathi glossary; labelled mock output for other Indian languages | Mayura v1 with source language detection, all 11 languages |
 | Spoken answers | Editable placeholder | Saaras v4 transcription |
 | Notes and tutor questions | Editable sample draft | [Sarvam Dictate](docs/sarvam-integration.md#dictate-a-note-or-question) |
 | Passage search | Local vectors and keyword matches | [EmbeddingGemma 2](docs/models.md#how-search-works) and keyword matches for new books |
