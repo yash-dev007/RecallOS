@@ -1,8 +1,24 @@
+// English plus the 10 Indic languages Sarvam serves (Bulbul / Mayura /
+// Sarvam-105B). Keep in sync with apps/api/app/languages.py.
 export const LANGUAGES = [
   { code: "en-IN", label: "English" },
+  { code: "bn-IN", label: "Bengali (বাংলা)" },
+  { code: "gu-IN", label: "Gujarati (ગુજરાતી)" },
   { code: "hi-IN", label: "Hindi (हिन्दी)" },
+  { code: "kn-IN", label: "Kannada (ಕನ್ನಡ)" },
+  { code: "ml-IN", label: "Malayalam (മലയാളം)" },
   { code: "mr-IN", label: "Marathi (मराठी)" },
+  { code: "od-IN", label: "Odia (ଓଡ଼ିଆ)" },
+  { code: "pa-IN", label: "Punjabi (ਪੰਜਾਬੀ)" },
+  { code: "ta-IN", label: "Tamil (தமிழ்)" },
+  { code: "te-IN", label: "Telugu (తెలుగు)" },
 ] as const;
+
+export type LanguageCode = (typeof LANGUAGES)[number]["code"];
+
+export function isSupportedLanguage(code: string): code is LanguageCode {
+  return LANGUAGES.some((l) => l.code === code);
+}
 
 export function languageLabel(code: string): string {
   return LANGUAGES.find((l) => l.code === code)?.label ?? code;

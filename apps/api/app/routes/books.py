@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.security import get_current_user
 from app.db.session import SessionLocal, get_db
+from app.languages import PDF_LANGUAGE_PATTERN
 from app.models import (
     Annotation,
     Book,
@@ -110,7 +111,7 @@ def create_book(
 async def upload_book(
     background: BackgroundTasks,
     file: UploadFile = File(...),
-    language: str = Query("en-IN", pattern=r"^(?:[a-z]{2,3}-IN|indic)$"),
+    language: str = Query("en-IN", pattern=PDF_LANGUAGE_PATTERN),
     user: Profile = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:

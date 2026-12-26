@@ -12,7 +12,7 @@ import "./landing.css";
 
 const questions = [
   ["What can I read in RecallOS?", "Upload a text-based PDF or paste a chapter, article or set of notes. Save highlights and bookmarks as you read. If a scan has no selectable text, paste the passage to get started."],
-  ["Can I read in English and learn in Marathi?", "Yes. Keep the original passage open and choose Marathi, Hindi or English in the reading tutor. Ask for a translation, a simpler explanation or an everyday example."],
+  ["Can I read in English and learn in Marathi?", "Yes. Keep the original passage open and choose English or any of 10 Indian languages — Bengali, Gujarati, Hindi, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil or Telugu — in the reading tutor. Ask for a translation, a simpler explanation or an everyday example."],
   ["Do I need a microphone?", "No. Type your answer or record a short response of up to 29 seconds. For a spoken answer, review the transcript and correct any mistakes before submitting."],
   ["How does RecallOS decide what to review?", "The tutor estimates how well your answer covers the key ideas. The review schedule uses your past attempts to bring difficult concepts back sooner. Scores are estimates, and reading more pages alone does not raise them."],
   ["Can I connect ideas across books?", "Yes. Explore related concepts in the knowledge graph, check the passages behind each connection and decide which links to keep."],

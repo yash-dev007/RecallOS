@@ -10,6 +10,7 @@ from fastapi import (
     Depends,
     File,
     HTTPException,
+    Query,
     UploadFile,
     WebSocket,
     WebSocketDisconnect,
@@ -22,6 +23,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.security import decode_token, get_current_user, token_digest
 from app.db.session import SessionLocal, get_db
+from app.languages import LANGUAGE_PATTERN, SUPPORTED_LANGUAGES
 from app.models import (
     AiUsageEvent,
     BookPage,
@@ -209,7 +211,7 @@ def dictate(
 @router.post("/voice/transcribe")
 async def transcribe(
     file: UploadFile = File(...),
-    language: str = "mr-IN",
+    language: str = Query("mr-IN", pattern=LANGUAGE_PATTERN),
     user: Profile = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
@@ -263,6 +265,10 @@ async def voice_stream(ws: WebSocket) -> None:
             await ws.close(code=4401)
             return
         language = ws.query_params.get("language", "mr-IN")
+        if language not in SUPPORTED_LANGUAGES:
+            await ws.send_json({"type": "error", "detail": "Unsupported language"})
+            await ws.close(code=1008)
+            return
         buffer = bytearray()
         await ws.send_json({"type": "ready", "language": language})
         while True:

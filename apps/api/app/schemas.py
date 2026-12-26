@@ -1,6 +1,12 @@
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import BaseModel, Field
+
+from app.languages import LANGUAGE_PATTERN
+
+Language = Annotated[str, Field(pattern=LANGUAGE_PATTERN)]
 
 
 class RegisterRequest(BaseModel):
@@ -21,9 +27,9 @@ class TokenResponse(BaseModel):
 
 
 class PreferencesPatch(BaseModel):
-    book_language: str | None = None
-    explanation_language: str | None = None
-    answer_language: str | None = None
+    book_language: Language | None = None
+    explanation_language: Language | None = None
+    answer_language: Language | None = None
     tts_speaker: str | None = None
     timezone: str | None = None
     daily_goal_minutes: int | None = None
@@ -35,7 +41,7 @@ class BookCreate(BaseModel):
     title: str = "Untitled"
     author: str = ""
     category: str = ""
-    language: str = "en-IN"
+    language: Language = "en-IN"
     text: str | None = Field(default=None, min_length=1, max_length=1_000_000)
 
 
@@ -68,7 +74,7 @@ class TutorRequest(BaseModel):
     page: int | None = Field(default=None, ge=1)
     text: str = ""
     question: str = ""
-    language: str = "mr-IN"
+    language: Language = "mr-IN"
     book_id: str | None = None
     chapter_id: str | None = None
     mode: str = "explain"  # explain | simplify | translate | example | ask | discuss
@@ -76,7 +82,7 @@ class TutorRequest(BaseModel):
 
 class SpeakRequest(BaseModel):
     text: str
-    language: str = "mr-IN"
+    language: Language = "mr-IN"
     speaker: str = ""
 
 
