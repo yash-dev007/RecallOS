@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.security import decode_token, get_current_user, token_digest
 from app.db.session import SessionLocal, get_db
+from app.languages import LANGUAGE_PATTERN, SUPPORTED_LANGUAGES
 from app.models import (
     AiUsageEvent,
     BookPage,
@@ -33,7 +34,6 @@ from app.models import (
     VoiceSession,
 )
 from app.routes.books import owned_book
-from app.languages import LANGUAGE_PATTERN, SUPPORTED_LANGUAGES
 from app.schemas import SpeakRequest, TutorRequest
 from app.services.retrieval.retrieval import retrieve
 from app.services.sarvam.client import SarvamUnavailable, get_sarvam_client, usage_event

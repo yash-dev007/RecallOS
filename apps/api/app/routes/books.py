@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.security import get_current_user
 from app.db.session import SessionLocal, get_db
+from app.languages import PDF_LANGUAGE_PATTERN
 from app.models import (
     Annotation,
     Book,
@@ -35,7 +36,6 @@ from app.models import (
     ReadingProgress,
     ReadingSession,
 )
-from app.languages import PDF_LANGUAGE_PATTERN
 from app.schemas import (
     AnnotationCreate,
     BookCreate,
