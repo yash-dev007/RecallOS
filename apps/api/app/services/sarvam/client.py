@@ -154,14 +154,30 @@ def key_terms(text: str, limit: int = 8) -> list[str]:
     return [w for w, _ in sorted(freq.items(), key=lambda kv: -kv[1])[:limit]]
 
 
+_MOCK_NATIVE_NAMES = {
+    "bn": "বাংলা",
+    "gu": "ગુજરાતી",
+    "hi": "हिंदी",
+    "kn": "ಕನ್ನಡ",
+    "ml": "മലയാളം",
+    "od": "ଓଡ଼ିଆ",
+    "pa": "ਪੰਜਾਬੀ",
+    "ta": "தமிழ்",
+    "te": "తెలుగు",
+}
+
+
 def mock_translate(text: str, target: str) -> str:
+    if target.startswith("en"):
+        return text
     if target.startswith("mr"):
         out = text
         for en, mr in _MR_GLOSSARY.items():
             out = re.sub(rf"\b{en}\b", mr, out, flags=re.IGNORECASE)
         return "[मराठी स्पष्टीकरण — mock अनुवाद] " + out
-    if target.startswith("hi"):
-        return "[mock हिंदी अनुवाद] " + text
+    native = _MOCK_NATIVE_NAMES.get(target.split("-")[0])
+    if native:
+        return f"[mock {native} अनुवाद] " + text
     return text
 
 
@@ -175,13 +191,17 @@ def _mock_explain(text: str, target: str, mode: str) -> str:
         "example": f"उदाहरण — जेव्हा तुम्ही '{terms.split(',')[0]}' पाहता, तेव्हा लक्षात ठेवा: {lead}",
         "translate": lead,
     }.get(mode, lead)
+    if target.startswith("en"):
+        return lead
     if target.startswith("mr"):
         return (
             mock_translate(body, target)
             if mode == "translate"
             else ("[मराठीत स्पष्टीकरण — mock] " + body)
         )
-    return body
+    # Other Indic languages: label the response in that language's script and
+    # keep the source sentence, matching the mock translation behaviour.
+    return mock_translate(lead, target)
 
 
 # ------------------------------------------------------------------ live client

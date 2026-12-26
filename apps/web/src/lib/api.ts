@@ -1,3 +1,5 @@
+import { isSupportedLanguage } from "./format";
+
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 const TOKEN_KEY = "recallos-token";
@@ -104,7 +106,7 @@ export function speakWithBrowser(text: string, language: string): void {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = language === "mr-IN" ? "mr-IN" : language === "hi-IN" ? "hi-IN" : "en-IN";
+  utterance.lang = isSupportedLanguage(language) ? language : "en-IN";
   const voice = window.speechSynthesis
     .getVoices()
     .find((v) => v.lang.toLowerCase().startsWith(utterance.lang.slice(0, 2)));

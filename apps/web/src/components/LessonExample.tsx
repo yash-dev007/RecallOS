@@ -7,8 +7,16 @@ import { ArrowRight, AudioLines, BookOpen, CalendarClock, Check, ChevronDown, Fi
 
 const samples = [
   { code: "en", label: "English", text: "Whales breathe air through a blowhole on top of their head. Like us, they have lungs, so they need to come up for air." },
+  { code: "bn", label: "বাংলা", text: "তিমিরা তাদের মাথার উপরে অবস্থিত শ্বাসছিদ্র দিয়ে বাতাস নেয়। আমাদের মতোই তাদেরও ফুসফুস আছে, তাই শ্বাস নেওয়ার জন্য তাদের পানির পৃষ্ঠে উঠতে হয়।" },
+  { code: "gu", label: "ગુજરાતી", text: "વ્હેલ તેમના માથાની ટોચ પર આવેલા છિદ્ર દ્વારા શ્વાસ લે છે. આપણી જેમ તેમને પણ ફેફસાં હોય છે, તેથી શ્વાસ લેવા માટે તેમને પાણીની સપાટી પર આવવું પડે છે." },
   { code: "hi", label: "हिन्दी", text: "व्हेल अपने सिर के ऊपर बने छेद से साँस लेती हैं। हमारी तरह उनके भी फेफड़े होते हैं, इसलिए उन्हें साँस लेने के लिए पानी की सतह पर आना पड़ता है।" },
+  { code: "kn", label: "ಕನ್ನಡ", text: "ತಿಮಿಂಗಿಲಗಳು ತಮ್ಮ ತಲೆಯ ಮೇಲಿರುವ ಗಾಳಿ ಬಾಯಿಯ ಮೂಲಕ ಗಾಳಿಯನ್ನು ಉಸಿರಾಡುತ್ತವೆ. ನಮ್ಮಂತೆಯೇ ಅವುಗಳಿಗೂ ಶ್ವಾಸಕೋಶಗಳಿವೆ, ಆದ್ದರಿಂದ ಉಸಿರಾಡಲು ಅವು ನೀರಿನ ಮೇಲ್ಮೈಗೆ ಬರಬೇಕಾಗುತ್ತದೆ." },
+  { code: "ml", label: "മലയാളം", text: "തിമിംഗലങ്ങൾ തലയുടെ മുകളിലുള്ള ശ്വസനദ്വാരത്തിലൂടെ വായു ശ്വസിക്കുന്നു. നമ്മളെപ്പോലെ അവയ്ക്കും ശ്വാസകോശങ്ങളുണ്ട്, അതിനാൽ ശ്വസിക്കാൻ അവ വെള്ളത്തിന്റെ ഉപരിതലത്തിലേക്ക് വരേണ്ടതുണ്ട്." },
   { code: "mr", label: "मराठी", text: "व्हेल डोक्याच्या वरच्या बाजूला असलेल्या छिद्रातून श्वास घेतात. आपल्यासारखीच त्यांनाही फुफ्फुसे असतात, त्यामुळे श्वास घेण्यासाठी त्यांना पाण्याच्या पृष्ठभागावर यावे लागते." },
+  { code: "od", label: "ଓଡ଼ିଆ", text: "ତିମିଙ୍ଗଳମାନେ ସେମାନଙ୍କ ମୁଣ୍ଡର ଉପରେ ଥିବା ଶ୍ୱାସ ଛିଦ୍ର ଦ୍ୱାରା ବାୟୁ ଶ୍ୱାସ ନିଅନ୍ତି। ଆମ ଭଳି ସେମାନଙ୍କର ମଧ୍ୟ ଫୁସଫୁସ ଅଛି, ତେଣୁ ଶ୍ୱାସ ନେବାକୁ ସେମାନଙ୍କୁ ପାଣିର ପୃଷ୍ଠକୁ ଆସିବାକୁ ପଡ଼େ।" },
+  { code: "pa", label: "ਪੰਜਾਬੀ", text: "ਵ੍ਹੇਲਾਂ ਆਪਣੇ ਸਿਰ ਦੇ ਉੱਪਰਲੇ ਛੇਕ ਰਾਹੀਂ ਸਾਹ ਲੈਂਦੀਆਂ ਹਨ। ਸਾਡੇ ਵਾਂਗ ਹੀ ਉਨ੍ਹਾਂ ਦੇ ਫੇਫੜੇ ਹੁੰਦੇ ਹਨ, ਇਸ ਲਈ ਸਾਹ ਲੈਣ ਲਈ ਉਨ੍ਹਾਂ ਨੂੰ ਪਾਣੀ ਦੀ ਸਤ੍ਹਾ ’ਤੇ ਆਉਣਾ ਪੈਂਦਾ ਹੈ।" },
+  { code: "ta", label: "தமிழ்", text: "திமிங்கலங்கள் தங்கள் தலையின் மேல் உள்ள சுவாசத் துளை வழியாக காற்றை சுவாசிக்கின்றன. நம்மைப் போலவே அவற்றுக்கும் நுரையீரல்கள் உள்ளன, எனவே சுவாசிக்க அவை நீரின் மேற்பரப்புக்கு வர வேண்டும்." },
+  { code: "te", label: "తెలుగు", text: "తిమింగలాలు వాటి తల పైభాగంలో ఉన్న శ్వాస రంధ్రం ద్వారా గాలిని పీల్చుకుంటాయి. మనలాగే వాటికీ ఊపిరితిత్తులు ఉన్నాయి, కాబట్టి శ్వాస తీసుకోవడానికి అవి నీటి ఉపరితలంపైకి రావాల్సి ఉంటుంది." },
 ];
 
 const steps = [
@@ -18,7 +26,7 @@ const steps = [
   },
   {
     id: "example", label: "Learn", view: "Reading tutor", icon: Languages, title: "Make sense of a passage",
-    detail: "Ask the reading tutor to simplify the highlighted text, translate it or give an example. Keep the original in view and listen or read in English, Hindi or Marathi.",
+    detail: "Ask the reading tutor to simplify the highlighted text, translate it or give an example. Keep the original in view and listen or read in English or any of 10 Indian languages.",
   },
   {
     id: "recall", label: "Recall", view: "Brain Test", icon: Mic, title: "Answer from memory",
@@ -143,7 +151,7 @@ export function LessonExample({ signedIn }: { signedIn: boolean }) {
           <p className="eyebrow justify-center md:justify-start"><AudioLines size={21} aria-hidden /> Voice lessons with Sarvam AI</p>
           <h1>Read it.<br /><em>Say it back.</em></h1>
           <p className="mx-auto max-w-[480px] text-pretty leading-relaxed text-charcoal/80 md:mx-0 lg:text-lg xl:text-[19px]">
-            Turn your PDFs and notes into questions. Answer out loud in English, Hindi or Marathi and see what to review while the chapter is still fresh.
+            Turn your PDFs and notes into questions. Answer out loud in English or any of 10 Indian languages and see what to review while the chapter is still fresh.
           </p>
           <div className="mt-6 flex flex-wrap items-center justify-center gap-2 min-[371px]:gap-4 md:justify-start lg:mt-8 lg:gap-7">
             <Link href={signedIn ? "/dashboard" : "/register"} className="cta">{signedIn ? "Open dashboard" : "Start learning"} <ArrowRight size={18} aria-hidden /></Link>
