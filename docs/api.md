@@ -27,7 +27,7 @@ Use JSON for HTTP request bodies unless the row specifies a file. Send `Authoriz
 |---|---|
 | `GET /books` | Optional query `q` searches title or author → owned books |
 | `POST /books` | Title, optional author, category, language and `text` → book record. With `text`, page 1 and its search index are saved in the same transaction. Use a distinct notes title. |
-| `POST /books/upload` | Multipart `file`, optional `language` query such as `mr-IN` (default `en-IN`) → book awaiting processing |
+| `POST /books/upload` | Multipart `file`, optional `language` query: one of the 11 supported codes or `indic` (default `en-IN`) → book awaiting processing |
 | `GET /books/{book_id}` | Book, saved progress and `can_reindex` for ready books with local passage vectors in live mode |
 | `POST /books/{book_id}/reindex` | Owner only, no body. Sends local passages for hosted indexing and returns the number updated in `indexed`. Returns 409 outside live mode or before the book is ready. A provider failure returns 502 and leaves the old index intact. |
 | `DELETE /books/{book_id}` | Delete the book and associated records → 204 |
@@ -57,6 +57,8 @@ Use JSON for HTTP request bodies unless the row specifies a file. Send `Authoriz
 | `POST /learning/sessions/{session_id}/answers` | `question_id`, `answer_text`, optional `transcript`, `parent_question_id` and `idempotency_key` → evaluation, possible follow-up and scheduled reviews |
 
 The [speech client](sarvam-integration.md#read-aloud-with-bulbul-v4-pro) splits longer passages on the server. Send the full passage once. A live provider failure returns HTTP 502 with `Speech generation failed`. The browser can keep displaying the text.
+
+Every `language` field above (book, explanation, answer, tutor, speech and transcription) accepts only the 11 supported codes — `en-IN`, `bn-IN`, `gu-IN`, `hi-IN`, `kn-IN`, `ml-IN`, `mr-IN`, `od-IN`, `pa-IN`, `ta-IN`, `te-IN` — and returns HTTP 422 otherwise. Defaults are `en-IN` for books and PDF upload, `mr-IN` for tutor, speech and transcription. PDF upload additionally accepts `indic`.
 
 ## Try one answer
 
