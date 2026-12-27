@@ -10,7 +10,7 @@ from itertools import combinations
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.security import get_current_user
@@ -361,29 +361,37 @@ def submit_answer(
     user: Profile = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    session = db.get(LearningSession, session_id)
-    if session is None or session.user_id != user.id:
+    # Serialize submissions for this test before looking for an existing answer.
+    # An UPDATE takes a write lock on SQLite as well as PostgreSQL.
+    session = db.scalar(
+        update(LearningSession)
+        .where(LearningSession.id == session_id, LearningSession.user_id == user.id)
+        .values(status=LearningSession.status)
+        .returning(LearningSession)
+    )
+    if session is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Learning session not found")
     question = db.get(LearningQuestion, body.question_id)
     if question is None or question.session_id != session.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Question not found")
 
-    if body.idempotency_key:
-        existing = db.scalar(
-            select(LearningAnswer).where(
-                LearningAnswer.session_id == session.id,
-                LearningAnswer.question_id == question.id,
-                LearningAnswer.evaluation["idempotency_key"].as_string() == body.idempotency_key,
-            )
+    existing = db.scalar(
+        select(LearningAnswer)
+        .where(
+            LearningAnswer.session_id == session.id,
+            LearningAnswer.question_id == question.id,
         )
-        if existing:
-            return {
-                "answer_id": existing.id,
-                "evaluation": existing.evaluation,
-                "follow_up_question": existing.evaluation.get("follow_up_question"),
-                "scheduled_revisions": [],
-                "duplicate": True,
-            }
+        .order_by(LearningAnswer.created_at, LearningAnswer.id)
+        .limit(1)
+    )
+    if existing:
+        return {
+            "answer_id": existing.id,
+            "evaluation": existing.evaluation,
+            "follow_up_question": existing.evaluation.get("follow_up_question"),
+            "scheduled_revisions": [],
+            "duplicate": True,
+        }
 
     # Only a generated follow-up belonging to this session can reference its parent.
     parent_id = db.scalar(

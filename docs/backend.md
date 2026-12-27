@@ -32,7 +32,7 @@ flowchart TD
 ## Follow an answer
 
 - The API looks up the signed-in learner’s test and checks that the question belongs to it.
-- It checks for a previous submission with the same question, session and optional retry key. A matching retry returns the old evaluation with `duplicate: true` and no new review dates. This lookup alone cannot guarantee simultaneous requests never overlap.
+- It takes a database write lock for the test before checking for a previous answer to that question. Retries return the first saved evaluation with `duplicate: true` and no new review dates, including concurrent requests and requests without a retry key. Start a new test to answer the material again.
 - It evaluates the submitted text, falling back to the transcript if needed. An empty answer is rejected. Only a server-generated follow-up can refer to an earlier question.
 - It saves the answer, any follow-up and eligible review changes together. The test becomes complete when every question, including follow-ups, has an answer.
 
