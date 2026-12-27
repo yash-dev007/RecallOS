@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from typing import Annotated
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.languages import LANGUAGE_PATTERN
 
@@ -30,11 +31,21 @@ class PreferencesPatch(BaseModel):
     book_language: Language | None = None
     explanation_language: Language | None = None
     answer_language: Language | None = None
-    tts_speaker: str | None = None
-    timezone: str | None = None
-    daily_goal_minutes: int | None = None
+    tts_speaker: str | None = Field(default=None, max_length=64)
+    timezone: str | None = Field(default=None, max_length=64)
+    daily_goal_minutes: int | None = Field(default=None, ge=5, le=240)
     onboarded: bool | None = None
-    display_name: str | None = None
+    display_name: str | None = Field(default=None, max_length=120)
+
+    @field_validator("timezone")
+    @classmethod
+    def valid_timezone(cls, value: str | None) -> str | None:
+        if value is not None:
+            try:
+                ZoneInfo(value)
+            except (ValueError, ZoneInfoNotFoundError) as exc:
+                raise ValueError("Choose a valid IANA timezone") from exc
+        return value
 
 
 class BookCreate(BaseModel):
@@ -103,9 +114,9 @@ class AnswerSubmit(BaseModel):
 
 class MemoryReviewRequest(BaseModel):
     concept_id: str
-    score: float
-    source: str = "manual"
-    expected_version: int | None = None
+    score: float = Field(ge=0, le=100, allow_inf_nan=False)
+    source: str = Field(default="manual", min_length=1, max_length=32)
+    expected_version: int | None = Field(default=None, ge=1)
 
 
 class RelationshipPatch(BaseModel):

@@ -26,7 +26,7 @@ npm ci
 npm run dev
 ```
 
-Open [the website](http://localhost:3000). Check [readiness](http://127.0.0.1:8000/api/v1/health/ready) for `status` equal to `ready` and `database` equal to `ok`. Inspect the JSON even if the HTTP request succeeded. This check does not contact Sarvam. Stop each server with Ctrl+C.
+Open [the website](http://localhost:3000). Check [readiness](http://127.0.0.1:8000/api/v1/health/ready) for `status` equal to `ready` and `database` equal to `ok`. Database outages return HTTP 503 so readiness probes and the launcher can detect them. Liveness remains available during an outage. This check does not contact Sarvam. Stop each server with Ctrl+C.
 
 Development writes its assets to `.next-dev`. Production builds and `npm run start` use `.next`. If a tab was open during the change, reload it to fetch the new development assets.
 
@@ -39,6 +39,7 @@ Development writes its assets to `.next-dev`. Production builds and `npm run sta
 | `MAX_UPLOAD_MB`, `MAX_PDF_PAGES` | Defaults of 100 and 1,500 |
 | `AI_PROVIDER_MODE`, `SARVAM_*` | [Local simulations or live calls](sarvam-integration.md) |
 | `JWT_SECRET`, `JWT_TTL_MINUTES` | Server signing key and session lifetime, default 43,200 minutes |
+| `WEB_URL` | Exact browser origin allowed by CORS, default `http://localhost:3000`. Use the deployed web origin in production. Development also permits localhost and 127.0.0.1 on port 3000. |
 | `NEXT_PUBLIC_API_URL` | Browser-visible API origin, default `http://localhost:8000`. The launcher normally supplies `http://127.0.0.1:8000`. Set a custom value in the web process before starting or building. Editing the root `.env` alone does not configure Next.js. |
 | `SUPABASE_JWT_SECRET` | Optional additional shared signing secret for HTTP tokens. A valid external identity can create a local profile. PDF storage still uses the filesystem. |
 
@@ -71,7 +72,7 @@ The API already schedules PDF processing. The optional worker (`uv run --no-sync
 ## Before a public release
 
 1. Set `APP_ENV=production`, a private `JWT_SECRET` and verified live settings. The application refuses mock mode and the development signing secret in production.
-2. Configure the deployed web origin in [the API’s allowed origins](../apps/api/app/main.py). The current list covers only local port 3000. Use HTTPS for the site and API, including microphone access outside localhost.
+2. Set `WEB_URL` to the deployed browser origin (scheme, host and optional port, without a path). Production allows only that origin; development additionally allows local port 3000. Use HTTPS for the site and API, including microphone access outside localhost.
 3. Use persistent storage and private database credentials. Review [access and deletion](privacy.md), remove walkthrough accounts and test owner isolation.
 4. Back up the database and PDF directory at the same point in time. Test restoration in an isolated environment. Plan [schema changes](database.md) before upgrading.
 5. Run [release checks](testing.md) against a staging copy. Verify registration, upload, read, test and review. For rollback, pause writes, restore compatible application versions and verify the data schema. If restoring a snapshot is necessary, account for newer writes before replacing any records.
@@ -80,7 +81,7 @@ The API already schedules PDF processing. The optional worker (`uv run --no-sync
 
 | Symptom | First check |
 |---|---|
-| Port already in use | Check whether RecallOS is already running. For a busy API port, try `python run.py --backend-port 8001` and use 8001 for API links. Keep the web app on 3000 unless you also change the API’s allowed origins. |
+| Port already in use | Check whether RecallOS is already running. For a busy API port, try `python run.py --backend-port 8001` and use 8001 for API links. For a different frontend port, set `WEB_URL` to its browser origin before starting the API. |
 | Browser cannot load books | Check API readiness, browser API origin, allowed origins and sign-in. |
 | Upload succeeds but book fails | Read the book status error. Check encryption, page limits and access to the source file. In live mode check Vision access before retrying the entire PDF. |
 | Read aloud returns 502 | Confirm [Bulbul v4 Pro access](sarvam-integration.md#read-aloud-with-bulbul-v4-pro), check the model and speaker overrides, then restart the API after changes. |

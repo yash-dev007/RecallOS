@@ -10,7 +10,7 @@ from itertools import combinations
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.security import get_current_user
@@ -96,10 +96,20 @@ def apply_review(
     expected_version: int | None = None,
 ) -> RevisionSchedule:
     """SM-2 update inside the caller's transaction (spec §9)."""
+    # Lock the concept even when its first schedule has not been created yet.
+    # This serializes creation and version checks across API processes on both databases.
+    locked = db.scalar(
+        update(Concept)
+        .where(Concept.id == concept.id, Concept.user_id == user_id)
+        .values(id=Concept.id)
+        .returning(Concept.id)
+    )
+    if locked is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Concept not found")
     schedule = db.scalar(
-        select(RevisionSchedule).where(
-            RevisionSchedule.user_id == user_id, RevisionSchedule.concept_id == concept.id
-        )
+        select(RevisionSchedule)
+        .where(RevisionSchedule.user_id == user_id, RevisionSchedule.concept_id == concept.id)
+        .execution_options(populate_existing=True)
     )
     now = datetime.now(UTC)
     if schedule is None:
@@ -354,6 +364,27 @@ def _schedule_revisions(
     return scheduled
 
 
+def _answer_retry(db: Session, session_id: str, question_id: str) -> dict | None:
+    existing = db.scalar(
+        select(LearningAnswer)
+        .where(
+            LearningAnswer.session_id == session_id,
+            LearningAnswer.question_id == question_id,
+        )
+        .order_by(LearningAnswer.created_at, LearningAnswer.id)
+        .limit(1)
+    )
+    if existing:
+        return {
+            "answer_id": existing.id,
+            "evaluation": existing.evaluation,
+            "follow_up_question": existing.evaluation.get("follow_up_question"),
+            "scheduled_revisions": [],
+            "duplicate": True,
+        }
+    return None
+
+
 @router.post("/learning/sessions/{session_id}/answers", status_code=status.HTTP_201_CREATED)
 def submit_answer(
     session_id: str,
@@ -367,23 +398,8 @@ def submit_answer(
     question = db.get(LearningQuestion, body.question_id)
     if question is None or question.session_id != session.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Question not found")
-
-    if body.idempotency_key:
-        existing = db.scalar(
-            select(LearningAnswer).where(
-                LearningAnswer.session_id == session.id,
-                LearningAnswer.question_id == question.id,
-                LearningAnswer.evaluation["idempotency_key"].as_string() == body.idempotency_key,
-            )
-        )
-        if existing:
-            return {
-                "answer_id": existing.id,
-                "evaluation": existing.evaluation,
-                "follow_up_question": existing.evaluation.get("follow_up_question"),
-                "scheduled_revisions": [],
-                "duplicate": True,
-            }
+    if retry := _answer_retry(db, session.id, question.id):
+        return retry
 
     # Only a generated follow-up belonging to this session can reference its parent.
     parent_id = db.scalar(
@@ -430,6 +446,22 @@ def submit_answer(
         follow_up_out = _create_follow_up(db, question, evaluation.missing_concepts, answer_text)
         if follow_up_out is not None:
             eval_dict["follow_up_question"] = follow_up_out
+
+    # Finish provider calls before taking a database write lock. SQLite has one
+    # writer, so holding this lock during live AI would block unrelated requests.
+    session = db.scalar(
+        update(LearningSession)
+        .where(LearningSession.id == session_id, LearningSession.user_id == user.id)
+        .values(status=LearningSession.status)
+        .returning(LearningSession)
+        .execution_options(populate_existing=True)
+    )
+    if session is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Learning session not found")
+    if retry := _answer_retry(db, session.id, question.id):
+        # Remove any provisional follow-up and usage event from the losing request.
+        db.rollback()
+        return retry
 
     answer = LearningAnswer(
         session_id=session.id,
