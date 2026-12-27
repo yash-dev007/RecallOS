@@ -351,10 +351,20 @@ def _add_page(db: Session, book: Book, text: str, page: int) -> None:
         db.add(BookPage(book_id=book.id, page_number=page, text=text))
     else:
         existing.text = text
+        existing.needs_ocr = False
+    # Index the replacement first, so a provider failure leaves the old page intact.
+    db.execute(
+        delete(DocumentChunk).where(
+            DocumentChunk.book_id == book.id,
+            DocumentChunk.page_start == page,
+            DocumentChunk.page_end == page,
+        )
+    )
     for i, (piece, vector) in enumerate(zip(pieces, vectors, strict=True)):
         db.add(
             DocumentChunk(
                 book_id=book.id,
+                chapter_id=existing.chapter_id if existing else None,
                 owner_id=book.owner_id,
                 page_start=page,
                 page_end=page,
@@ -364,8 +374,21 @@ def _add_page(db: Session, book: Book, text: str, page: int) -> None:
                 ordinal=i,
             )
         )
+    db.flush()
+    chunks = db.scalars(
+        select(DocumentChunk)
+        .where(DocumentChunk.book_id == book.id)
+        .order_by(DocumentChunk.page_start, DocumentChunk.ordinal, DocumentChunk.id)
+    )
+    for ordinal, chunk in enumerate(chunks):
+        chunk.ordinal = ordinal
+    book.word_count = sum(
+        len(value.split())
+        for value in db.scalars(select(BookPage.text).where(BookPage.book_id == book.id))
+    )
     book.page_count = max(book.page_count, page)
     book.status = "ready"
+    book.error_message = ""
 
 
 # --------------------------------------------------------------- reading state
