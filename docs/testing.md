@@ -69,6 +69,7 @@ Stop the web development server before reinstalling packages or building. From `
 
 ```powershell
 npm ci
+npm audit --audit-level=moderate
 npm run lint
 npm run typecheck
 npm test
