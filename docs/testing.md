@@ -5,8 +5,8 @@
 | Local check | Observed result |
 |---|---|
 | Fresh temporary copy, cached dependencies and alternate ports | The launcher served the homepage and the API reported a working database in mock AI mode. |
-| Backend | 34 tests passed. Two deprecation warnings concern the Starlette test client and an HTTP 422 constant. |
-| Frontend | Two tests passed for language and date formatting. |
+| Backend | 56 tests passed in the engineering sprint. Two existing deprecation warnings concern the Starlette test client and an HTTP 422 constant. |
+| Frontend | 20 tests passed for API requests, error messages, account payloads, scrolling, language and date formatting. Lint, TypeScript and the production build also passed. |
 | [API exercise](api.md#try-one-answer) | The missing word scored 100. Retrying the submission left one review, due in one day. |
 | [Demo](demo.md) and [review example](memory.md) | The first question matched page 1, the two books produced a graph suggestion and the review gaps were 1, 6, 16 and 1 days. A low-confidence answer left the schedule alone. |
 | Docker Compose | Configuration validated with the PostgreSQL profile. Containers were not started. |
@@ -76,7 +76,9 @@ npm test
 npm run build
 ```
 
-[Frontend tests](../apps/web/src/lib/format.test.ts) cover language labels and relative dates. They do not drive a browser. The [CI workflow](../.github/workflows/ci.yml) defines the full sequence for pushes and pull requests.
+[Frontend tests](../apps/web/src/lib/api.test.ts) cover validation responses, unexpected error bodies, server error privacy and request headers, alongside account payloads, scrolling, language labels and relative dates. They do not drive a browser. The [CI workflow](../.github/workflows/ci.yml) defines the full sequence for pushes and pull requests.
+
+The engineering sprint added concurrent answer and review tests, rollback checks for page replacement, preference and score validation, configured CORS origins and readiness failures. See the [verification record](engineering-sprint.md) for environment limitations and remaining work.
 
 ## Manual release checklist
 
