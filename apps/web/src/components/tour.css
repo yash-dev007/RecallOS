@@ -1,0 +1,39 @@
+[data-tour] { scroll-margin-block: 12px; }
+.study-tour {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 0;
+  width: min(380px, 100vw - 24px);
+  max-width: none;
+  max-height: none;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+.study-tour::backdrop { background: transparent; }
+.study-tour:has(.tour-highlight[hidden])::backdrop { background: #0b204b88; }
+.tour-highlight {
+  position: fixed;
+  pointer-events: none;
+  border-radius: 14px;
+  outline: 3px solid #96c2ff;
+  box-shadow: 0 0 0 200vmax #0b204b88;
+}
+.tour-card {
+  position: relative;
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  border-radius: 20px;
+  background: white;
+  box-shadow: 0 16px 60px #0b204b38;
+}
+.tour-card button { min-height: 40px; }
+.tour-card progress { accent-color: var(--color-forest); }
+@media (max-width: 380px) {
+  .tour-card button.rounded-full { padding-inline: 12px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tour-highlight, .study-tour { transition: top .18s ease, left .18s ease, width .18s ease, height .18s ease; }
+}

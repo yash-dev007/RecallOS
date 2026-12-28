@@ -37,9 +37,10 @@ services:
       - db
 
   web:
-    build: ./apps/web
-    environment:
-      NEXT_PUBLIC_API_URL: http://localhost:8000
+    build:
+      context: ./apps/web
+      args:
+        API_URL: http://api:8000
     ports:
       - "3000:3000"
     depends_on:

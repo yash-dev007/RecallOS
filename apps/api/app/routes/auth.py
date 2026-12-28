@@ -8,6 +8,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.security import (
@@ -74,21 +75,35 @@ def _profile_out(db: Session, user: Profile) -> dict:
 
 @router.post("/auth/register", status_code=status.HTTP_201_CREATED)
 def register(body: RegisterRequest, db: Session = Depends(get_db)) -> dict:
-    existing = db.scalar(select(Profile).where(Profile.email == body.email.lower()))
-    if existing:
-        raise HTTPException(status.HTTP_409_CONFLICT, "An account with this email already exists")
+    email = body.email.lower()
     user = Profile(
         id=str(uuid.uuid4()),
-        email=body.email.lower(),
+        email=email,
         password_hash=hash_password(body.password),
         display_name=body.display_name,
+        preferences=UserPreference(),
     )
-    db.add(user)
-    db.commit()
-    db.refresh(user)
-    _ensure_preferences(db, user)
-    token = create_access_token(user.id, user.email)
-    return {"access_token": token, "token_type": "bearer", "user": _profile_out(db, user)}
+    try:
+        try:
+            with db.begin():
+                db.add(user)
+                db.flush()
+                profile = _profile_out(db, user)
+                token = create_access_token(user.id, user.email)
+        except IntegrityError:
+            # Let the unique index arbitrate concurrent signups. Only report
+            # a duplicate if this email actually exists after rollback.
+            if db.scalar(select(Profile.id).where(Profile.email == email)):
+                raise HTTPException(
+                    status.HTTP_409_CONFLICT, "An account with this email already exists"
+                ) from None
+            raise
+    except SQLAlchemyError:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Registration is unavailable. Please try again later.",
+        ) from None
+    return {"access_token": token, "token_type": "bearer", "user": profile}
 
 
 @router.post("/auth/login")

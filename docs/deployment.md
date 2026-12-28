@@ -40,10 +40,17 @@ Development writes its assets to `.next-dev`. Production builds and `npm run sta
 | `AI_PROVIDER_MODE`, `SARVAM_*` | [Local simulations or live calls](sarvam-integration.md) |
 | `JWT_SECRET`, `JWT_TTL_MINUTES` | Server signing key and session lifetime, default 43,200 minutes |
 | `WEB_URL` | Exact browser origin allowed by CORS, default `http://localhost:3000`. Use the deployed web origin in production. Development also permits localhost and 127.0.0.1 on port 3000. |
-| `NEXT_PUBLIC_API_URL` | Browser-visible API origin, default `http://localhost:8000`. The launcher normally supplies `http://127.0.0.1:8000`. Set a custom value in the web process before starting or building. Editing the root `.env` alone does not configure Next.js. |
+| `API_URL` | FastAPI origin reachable from Next.js, default `http://127.0.0.1:8000`. Next forwards same-origin `/api/v1/*` requests there. The launcher supplies its selected backend port and Compose builds with `http://api:8000`. |
+| `NEXT_PUBLIC_API_URL` | Leave empty for same-origin access, including phones. For a separate public API, supply its HTTPS origin and allow the site via `WEB_URL`. Loopback addresses in this browser override point to the visitor's own device. |
 | `SUPABASE_JWT_SECRET` | Optional additional shared signing secret for HTTP tokens. A valid external identity can create a local profile. PDF storage still uses the filesystem. |
 
+Set web variables in the Next.js process before development or build. Editing the root `.env` alone does not configure Next.js. Rebuild after changing either URL. A hosted web server needs a reachable FastAPI service. Check `/api/v1/health/ready` on the website before registration.
+
 Restart after changing server settings. To use an existing PostgreSQL server, set `DATABASE_URL` and add `--extra postgres` to the **Terminal 1** sync command. For [optional local embeddings](models.md), add `--extra embeddings` to the same command. Keep the `--no-sync` launch command shown above so uv preserves the installed extras. The root launcher installs only the development extra.
+
+## Vercel web app
+
+Use `apps/web` as the web project root. Run `apps/api` on a separate service with persistent database and PDF storage. Confirm its `/api/v1/health/ready` responds with HTTP 200. In the Vercel build environment set `API_URL` to that service's HTTPS origin without `/api/v1`, remove any old loopback `NEXT_PUBLIC_API_URL` override, then rebuild. Check readiness again through the website. A frontend deployment alone cannot create accounts.
 
 ## Docker and background work
 

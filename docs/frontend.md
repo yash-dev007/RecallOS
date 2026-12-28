@@ -35,13 +35,17 @@ flowchart TD
 | `/analytics` | Compare reading activity, score distribution and recent reviews. |
 | `/settings` | Adjust preferences, time zone and goals, or manage the account. |
 
+## First visit
+
+Saving language setup for the first time sets the existing profile flag `onboarded`. The web app then offers a five-step tour on the dashboard. The invitation is held once per account in the session query cache. Finishing, skipping, closing or refreshing leaves setup complete. Use **Settings → Restart tour** to return to the guide. Existing accounts with completed setup can use the same control.
+
 ## Language settings
 
-The reader uses the saved explanation language unless you change it on the page. The current website also saves three preferences that do not yet control every request.
+The reader uses the saved explanation language unless you change it on the page. The library uses your saved book language for new material.
 
 | Setting | Current behavior |
 |---|---|
-| Book language | Choose any of the 11 supported languages (English and Bengali, Gujarati, Hindi, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil or Telugu) in **PDF language** before uploading. The selector starts in English. Pasted notes use the API default, English. Mayura detects the source language when translating. |
+| Book language | **PDF language** starts with your saved choice. You can override it for uploads without changing the language of pasted notes or your profile. Mayura detects the source language when translating. |
 | Answer language | Brain Test uploads a recording without a language parameter. Live transcription relies on automatic detection. |
 | Bulbul speaker | The web player sends text and language only. The server selects the [Bulbul v4 Pro voice](sarvam-integration.md#read-aloud-with-bulbul-v4-pro). Changing the saved speaker in Settings does not change playback. |
 
