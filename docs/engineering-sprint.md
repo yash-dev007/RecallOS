@@ -40,7 +40,7 @@ The two pre-existing warnings are Starlette's httpx test-client deprecation and 
 
 ## Remaining work
 
-- Verify these changes against PostgreSQL and real Sarvam/Supabase accounts in staging. Production requires a private `JWT_SECRET`, `AI_PROVIDER_MODE=live`, `SARVAM_API_KEY`, the deployed `WEB_URL`, and appropriate `DATABASE_URL`/persistent `STORAGE_DIR`. Build the web application with its deployed `NEXT_PUBLIC_API_URL`.
+- Verify these changes against PostgreSQL and real Sarvam/Supabase accounts in staging. Production requires a private `JWT_SECRET`, `AI_PROVIDER_MODE=live`, `SARVAM_API_KEY`, the deployed `WEB_URL`, and appropriate `DATABASE_URL`/persistent `STORAGE_DIR`. Build the web application for same-origin API access (leave `NEXT_PUBLIC_API_URL` empty; on Vercel the root `vercel.json` routes `/api/*` to the `api` service).
 - Concurrent requests can redundantly call AI before one wins the answer transaction. They cannot persist duplicate answers through this route. A durable task/claim mechanism would be needed to avoid redundant provider billing without holding database locks across network requests.
 - Alembic has scaffolding but no initial schema revision. Startup creates missing tables and does not migrate existing columns. Docker currently installs unpinned backend packages; its reproducibility should be addressed separately.
 - Account request schemas still need stronger email/length validation and registration-conflict handling. Rate limiting and a deployment-level abuse policy remain work for a public release.

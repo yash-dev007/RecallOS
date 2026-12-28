@@ -34,13 +34,13 @@ Development writes its assets to `.next-dev`. Production builds and `npm run sta
 
 | Variable | Effect |
 |---|---|
-| `DATABASE_URL` | Defaults to `sqlite:///./recallos.db`. For PostgreSQL use `postgresql+psycopg://user:password@host:5432/database` and install the `postgres` extra. |
-| `STORAGE_DIR` | PDF directory, default `./data/books` relative to the server’s working directory |
+| `DATABASE_URL` | Defaults to `sqlite:///./recallos.db`. For PostgreSQL (e.g. Neon) use its connection string; a `postgres://` URL is auto-upgraded to the `postgresql+psycopg://` driver, which is a core dependency. |
+| `STORAGE_DIR` | PDF directory, default `./data/books` relative to the server’s working directory (`/tmp/recallos-books` on Vercel, where only `/tmp` is writable and is ephemeral) |
 | `MAX_UPLOAD_MB`, `MAX_PDF_PAGES` | Defaults of 100 and 1,500 |
 | `AI_PROVIDER_MODE`, `SARVAM_*` | [Local simulations or live calls](sarvam-integration.md) |
 | `JWT_SECRET`, `JWT_TTL_MINUTES` | Server signing key and session lifetime, default 43,200 minutes |
 | `WEB_URL` | Exact browser origin allowed by CORS, default `http://localhost:3000`. Use the deployed web origin in production. Development also permits localhost and 127.0.0.1 on port 3000. |
-| `API_URL` | FastAPI origin reachable from Next.js, default `http://127.0.0.1:8000`. Next forwards same-origin `/api/v1/*` requests there. The launcher supplies its selected backend port and Compose builds with `http://api:8000`. |
+| `API_URL` | FastAPI origin reachable from Next.js, default `http://127.0.0.1:8000`. Next forwards same-origin `/api/v1/*` requests there. The launcher supplies its selected backend port and Compose builds with `http://api:8000`. On Vercel this variable is injected by the `web`→`api` service binding — do not set it manually. |
 | `NEXT_PUBLIC_API_URL` | Leave empty for same-origin access, including phones. For a separate public API, supply its HTTPS origin and allow the site via `WEB_URL`. Loopback addresses in this browser override point to the visitor's own device. |
 | `SUPABASE_JWT_SECRET` | Optional additional shared signing secret for HTTP tokens. A valid external identity can create a local profile. PDF storage still uses the filesystem. |
 
@@ -50,7 +50,7 @@ Restart after changing server settings. To use an existing PostgreSQL server, se
 
 ## Vercel web app
 
-Use `apps/web` as the web project root. Run `apps/api` on a separate service with persistent database and PDF storage. Confirm its `/api/v1/health/ready` responds with HTTP 200. In the Vercel build environment set `API_URL` to that service's HTTPS origin without `/api/v1`, remove any old loopback `NEXT_PUBLIC_API_URL` override, then rebuild. Check readiness again through the website. A frontend deployment alone cannot create accounts.
+Deploy from the **repository root** as one multi-service project (see [Vercel — one multi-service project](#vercel--one-multi-service-project-free-tier) below): the root `vercel.json` runs `apps/web` and `apps/api` as separate services behind one domain, with a binding injecting the API's internal URL into `web` as `API_URL`. Do not use `apps/web` as the project root and do not set `API_URL` manually on Vercel. Leave `NEXT_PUBLIC_API_URL` empty so the browser uses same-origin `/api/v1/*`. A frontend deployment alone cannot create accounts — the `api` service and its Postgres database must be deployed with it.
 
 ## Docker and background work
 
@@ -76,10 +76,27 @@ Open [the website](http://localhost:3000) and check [API readiness](http://local
 
 The API already schedules PDF processing. The optional worker (`uv run --no-sync python -m app.workers.run_worker` from `apps/api`) polls queued jobs. Both paths claim a queued job with the same conditional database update. Use the same database, file location and AI settings for both. A process crash can leave a job running and requires operator review before resubmission.
 
+## Vercel — one multi-service project (free tier)
+
+The root [`vercel.json`](../vercel.json) deploys this repo as a single Vercel project with two services: `web` (`apps/web`, Next.js) is public on all paths, and `api` (`apps/api`, FastAPI — auto-detects the `app` object in `app/main.py`, no Dockerfile) is reachable publicly only under `/api/*`. A service binding injects the api service's internal URL into `web` as `API_URL` (don't set that variable manually — the binding owns it); locally `vercel dev` runs both services together.
+
+SQLite will not survive serverless cold starts and `/tmp` is the only writable path (PDFs default there on Vercel and are ephemeral — extracted text lives in the database), so the API needs an external Postgres. This repo is already linked to Neon (`neon init` populated the root `.env` with `DATABASE_URL` etc., and the schema tables exist there). On the **single Vercel project** set:
+
+| Variable | Value |
+|---|---|
+| `DATABASE_URL` | The Neon pooled connection string (`postgres://` is auto-upgraded to the psycopg driver) |
+| `JWT_SECRET` | A long random string (not the dev default) |
+| `WEB_URL` | `https://<project>.vercel.app` |
+| `AI_PROVIDER_MODE` | `live` with `SARVAM_API_KEY` for real AI, or `mock` for a free demo (leave `APP_ENV` unset/`development` for mock — production refuses it) |
+
+Leave `NEXT_PUBLIC_API_URL` empty/unset so the browser calls same-origin `/api/v1/*`, which the top-level rewrite routes to the `api` service. Verify `https://<project>.vercel.app/api/v1/health/live` before testing registration. Free-tier limits to expect: request bodies up to 4.5 MB (large PDFs need direct-to-storage uploads), function timeouts for PDF processing so keep uploads small in the demo, and no long-running worker — the API's `BackgroundTasks` path handles processing.
+
+The same `apps/api` `Dockerfile` still deploys unchanged to Render/Railway/Fly with persistent `DATABASE_URL`/`STORAGE_DIR` when you outgrow the free tier.
+
 ## Before a public release
 
 1. Set `APP_ENV=production`, a private `JWT_SECRET` and verified live settings. The application refuses mock mode and the development signing secret in production.
-2. Set `WEB_URL` to the deployed browser origin (scheme, host and optional port, without a path). Production allows only that origin; development additionally allows local port 3000. Use HTTPS for the site and API, including microphone access outside localhost.
+2. Set `WEB_URL` to the deployed browser origin (scheme, host and optional port, without a path). Production allows only that origin (plus `*.vercel.app` preview deployments on Vercel); development additionally allows local port 3000. Use HTTPS for the site and API, including microphone access outside localhost.
 3. Use persistent storage and private database credentials. Review [access and deletion](privacy.md), remove walkthrough accounts and test owner isolation.
 4. Back up the database and PDF directory at the same point in time. Test restoration in an isolated environment. Plan [schema changes](database.md) before upgrading.
 5. Run [release checks](testing.md) against a staging copy. Verify registration, upload, read, test and review. For rollback, pause writes, restore compatible application versions and verify the data schema. If restoring a snapshot is necessary, account for newer writes before replacing any records.

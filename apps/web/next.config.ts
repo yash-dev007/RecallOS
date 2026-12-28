@@ -1,8 +1,23 @@
 import type { NextConfig } from "next";
 import { PHASE_DEVELOPMENT_SERVER } from "next/constants";
 
+// Browser calls are same-origin (/api/v1/...) unless NEXT_PUBLIC_API_URL points
+// straight at the API, so the Next server can reach the API even when the
+// browser is on a phone. On Vercel the top-level rewrites in the root
+// vercel.json route /api/* to the `api` service directly; this rewrite is the
+// fallback for local dev and for requests that reach the web service. API_URL
+// is injected at runtime by the Vercel service binding (web -> api); locally
+// it falls back to BACKEND_URL / NEXT_PUBLIC_API_URL / 127.0.0.1:8000.
+const upstream = (
+  process.env.API_URL?.trim() ||
+  process.env.BACKEND_URL?.trim() ||
+  process.env.NEXT_PUBLIC_API_URL?.trim() ||
+  "http://127.0.0.1:8000"
+)
+  .replace(/\/+$/, "")
+  .replace(/\/api\/v1$/, "");
+
 export default function nextConfig(phase: string): NextConfig {
-  const upstream = (process.env.API_URL?.trim() || "http://127.0.0.1:8000").replace(/\/+$/, "");
   return {
     async rewrites() {
       return [{ source: "/api/v1/:path*", destination: `${upstream}/api/v1/:path*` }];

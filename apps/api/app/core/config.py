@@ -16,11 +16,22 @@ def _load_dotenv() -> None:
                 line = line.strip()
                 if line and not line.startswith("#") and "=" in line:
                     key, _, value = line.partition("=")
-                    os.environ.setdefault(key.strip(), value.strip())
+                    value = value.strip()
+                    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                        value = value[1:-1]
+                    os.environ.setdefault(key.strip(), value)
             break
 
 
 _load_dotenv()
+
+
+def _normalize_database_url(url: str) -> str:
+    # Hosts like Neon/Supabase hand out postgres:// URLs; SQLAlchemy needs the driver.
+    for prefix in ("postgresql://", "postgres://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix) :]
+    return url
 
 
 @dataclass(frozen=True)
@@ -30,7 +41,9 @@ class Settings:
         default_factory=lambda: os.getenv("WEB_URL", "http://localhost:3000").rstrip("/")
     )
     database_url: str = field(
-        default_factory=lambda: os.getenv("DATABASE_URL", "sqlite:///./recallos.db")
+        default_factory=lambda: _normalize_database_url(
+            os.getenv("DATABASE_URL", "sqlite:///./recallos.db")
+        )
     )
     jwt_secret: str = field(
         default_factory=lambda: os.getenv("JWT_SECRET", "dev-only-change-me-in-production")
@@ -61,7 +74,13 @@ class Settings:
     supabase_url: str = field(default_factory=lambda: os.getenv("SUPABASE_URL", ""))
     supabase_jwt_secret: str = field(default_factory=lambda: os.getenv("SUPABASE_JWT_SECRET", ""))
     storage_dir: Path = field(
-        default_factory=lambda: Path(os.getenv("STORAGE_DIR", "./data/books"))
+        # On Vercel only /tmp is writable (and ephemeral): uploaded PDFs are
+        # processed right after upload, with extracted text kept in Postgres.
+        default_factory=lambda: Path(
+            os.getenv(
+                "STORAGE_DIR", "/tmp/recallos-books" if os.getenv("VERCEL") else "./data/books"
+            )
+        )
     )
     max_upload_mb: int = field(default_factory=lambda: int(os.getenv("MAX_UPLOAD_MB", "100")))
     max_pdf_pages: int = field(default_factory=lambda: int(os.getenv("MAX_PDF_PAGES", "1500")))
