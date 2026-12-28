@@ -26,8 +26,18 @@ def _load_dotenv() -> None:
 _load_dotenv()
 
 
+def _clean_env(value: str) -> str:
+    # Values pasted from a .env file (e.g. into a hosting dashboard) often keep
+    # their surrounding quotes; strip them so process-env reads behave like files.
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+        return value[1:-1]
+    return value
+
+
 def _normalize_database_url(url: str) -> str:
     # Hosts like Neon/Supabase hand out postgres:// URLs; SQLAlchemy needs the driver.
+    url = _clean_env(url) or "sqlite:///./recallos.db"
     for prefix in ("postgresql://", "postgres://"):
         if url.startswith(prefix):
             return "postgresql+psycopg://" + url[len(prefix) :]
@@ -36,9 +46,11 @@ def _normalize_database_url(url: str) -> str:
 
 @dataclass(frozen=True)
 class Settings:
-    app_env: str = field(default_factory=lambda: os.getenv("APP_ENV", "development"))
+    app_env: str = field(default_factory=lambda: _clean_env(os.getenv("APP_ENV", "development")))
     web_url: str = field(
-        default_factory=lambda: os.getenv("WEB_URL", "http://localhost:3000").rstrip("/")
+        default_factory=lambda: _clean_env(os.getenv("WEB_URL", "http://localhost:3000")).rstrip(
+            "/"
+        )
     )
     database_url: str = field(
         default_factory=lambda: _normalize_database_url(
@@ -50,7 +62,7 @@ class Settings:
     )
     jwt_ttl_minutes: int = field(default_factory=lambda: int(os.getenv("JWT_TTL_MINUTES", "43200")))
     ai_provider_mode: str = field(
-        default_factory=lambda: os.getenv("AI_PROVIDER_MODE", "mock").lower()
+        default_factory=lambda: _clean_env(os.getenv("AI_PROVIDER_MODE", "mock")).lower()
     )
     sarvam_api_key: str = field(default_factory=lambda: os.getenv("SARVAM_API_KEY", ""))
     sarvam_base_url: str = field(
