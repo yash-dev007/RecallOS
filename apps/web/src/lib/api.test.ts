@@ -8,6 +8,18 @@ describe("apiFetch", () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
+  it("posts registration JSON on the site origin by default", async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response("{}", { status: 201 }));
+    vi.stubGlobal("fetch", fetch);
+    const body = JSON.stringify({ email: "student@example.org", password: "example-password" });
+    await apiFetch("/api/v1/auth/register", { method: "POST", body });
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toBe("/api/v1/auth/register");
+    expect(init.method).toBe("POST");
+    expect(init.body).toBe(body);
+    expect(init.headers.get("Content-Type")).toBe("application/json");
+  });
+
   it("formats FastAPI validation errors without echoing submitted input", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({
       detail: [{ loc: ["body", "daily_goal_minutes"], msg: "Input should be greater than or equal to 5", input: -10 }],

@@ -1,6 +1,7 @@
 import { isSupportedLanguage } from "./format";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+// The Next server can reach the API even when the browser is on a phone.
+const API_BASE = (process.env.NEXT_PUBLIC_API_URL ?? "").trim().replace(/\/+$/, "");
 
 const TOKEN_KEY = "recallos-token";
 
