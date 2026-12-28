@@ -88,6 +88,7 @@ SQLite will not survive serverless cold starts and `/tmp` is the only writable p
 | `JWT_SECRET` | A long random string (not the dev default) |
 | `WEB_URL` | `https://<project>.vercel.app` |
 | `AI_PROVIDER_MODE` | `live` with `SARVAM_API_KEY` for real AI, or `mock` for a free demo (leave `APP_ENV` unset/`development` for mock — production refuses it) |
+| `SARVAM_TTS_DEFAULT_SPEAKER` | Read-aloud voice for live Bulbul TTS, e.g. `shubh_en_narration_gentle`. Optional: when unset the API falls back to that same speaker for `bulbul:v4-pro`; only used in live mode |
 
 Leave `NEXT_PUBLIC_API_URL` empty/unset so the browser calls same-origin `/api/v1/*`, which the top-level rewrite routes to the `api` service. Verify `https://<project>.vercel.app/api/v1/health/live` before testing registration. Free-tier limits to expect: request bodies up to 4.5 MB (large PDFs need direct-to-storage uploads), function timeouts for PDF processing so keep uploads small in the demo, and no long-running worker — the API's `BackgroundTasks` path handles processing.
 
