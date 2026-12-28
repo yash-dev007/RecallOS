@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, clearToken, type UserProfile } from "@/lib/api";
 import { LANGUAGES } from "@/lib/format";
+import { requestTour } from "@/lib/tour";
 import { Shell } from "@/components/Shell";
 import { Button, Card, ErrorBanner, Input, Select } from "@/components/ui";
 
@@ -104,6 +105,17 @@ export default function SettingsPage() {
       </form>
 
       <aside className="space-y-5">
+      <Card>
+        <h2>Getting started</h2>
+        <Button variant="secondary" className="mt-3" disabled={save.isPending || deleteAccount.isPending}
+          onClick={() => {
+            if (!me.data) return;
+            requestTour(queryClient, me.data.id);
+            router.push("/dashboard");
+          }}>
+          Restart tour
+        </Button>
+      </Card>
       <Card>
         <h2 className="font-semibold">Privacy</h2>
         <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed text-charcoal/70">
