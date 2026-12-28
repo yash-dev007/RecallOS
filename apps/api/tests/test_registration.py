@@ -42,3 +42,32 @@ def test_concurrent_registration_creates_one_usable_account():
         login = client.post("/api/v1/auth/login", json=payload)
         assert login.status_code == 200
         assert login.json()["user"]["id"] == created["user"]["id"]
+
+
+def test_invalid_registration_is_rejected_without_echoing_credentials():
+    payload = {"email": "valid@example.org", "password": "sample-only"}
+    with TestClient(app) as client:
+        for invalid in (
+            {"password": "tiny"},
+            {"email": "no-at-sign"},
+            {"email": "two@@example.org"},
+            {"email": "bad email@example.org"},
+            {"email": "x" * 320 + "@example.org"},
+            {"display_name": "a" * 121},
+        ):
+            response = client.post("/api/v1/auth/register", json=payload | invalid)
+            assert response.status_code == 422
+            assert all("input" not in issue for issue in response.json()["detail"])
+        response = client.post("/api/v1/auth/login", json={"password": payload["password"]})
+        assert response.status_code == 422
+        assert payload["password"] not in response.text
+
+
+def test_registration_normalizes_email_before_uniqueness_check():
+    payload = {"email": "  Reader@Example.ORG ", "password": "sample-only"}
+    with TestClient(app) as client:
+        created = client.post("/api/v1/auth/register", json=payload)
+        assert created.status_code == 201
+        assert created.json()["user"]["email"] == "reader@example.org"
+        payload["email"] = "reader@example.org"
+        assert client.post("/api/v1/auth/register", json=payload).status_code == 409

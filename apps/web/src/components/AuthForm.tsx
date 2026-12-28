@@ -8,8 +8,8 @@ import { useSession } from "@/hooks/useSession";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { api, formatApiError, setToken, type AuthResponse } from "@/lib/api";
-import { prepareAuthPayload } from "@/lib/auth";
+import { apiFetch, formatApiError, setToken } from "@/lib/api";
+import { prepareAuthPayload, readSession } from "@/lib/auth";
 import { Button, ErrorBanner, Input, LoadingSpinner, MockBanner } from "@/components/ui";
 
 export function AuthForm({ mode }: { mode: "login" | "register" }) {
@@ -30,6 +30,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setError(null);
     const result = prepareAuthPayload(mode, { email, password, name });
     if (result.error !== undefined) {
@@ -38,15 +39,18 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
     }
     setBusy(true);
     try {
-      const res = await api.post<AuthResponse>(
+      const res = await apiFetch(
         isRegister ? "/api/v1/auth/register" : "/api/v1/auth/login",
-        result.payload
+        { method: "POST", body: JSON.stringify(result.payload), signal: AbortSignal.timeout(30_000) }
       );
+      const { token, onboarded } = readSession(res);
       client.clear();
-      setToken(res.access_token);
-      router.replace(res.user.preferences.onboarded ? "/dashboard" : "/onboarding");
+      setToken(token);
+      router.replace(onboarded ? "/dashboard" : "/onboarding");
     } catch (err) {
-      setError(formatApiError(err));
+      setError(err instanceof SyntaxError
+        ? "We couldn’t confirm your session. Please try logging in."
+        : formatApiError(err));
     } finally {
       setBusy(false);
     }

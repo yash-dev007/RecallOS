@@ -13,7 +13,26 @@ Language = Annotated[str, Field(pattern=LANGUAGE_PATTERN)]
 class RegisterRequest(BaseModel):
     email: str
     password: str = Field(min_length=8)
-    display_name: str = ""
+    display_name: str = Field(default="", max_length=120)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        email = value.strip().lower()
+        local, _, domain = email.partition("@")
+        if (
+            not local
+            or not domain
+            or "@" in domain
+            or len(email) > 320
+            or any(c.isspace() or not c.isprintable() for c in email)
+            or any(
+                not label.replace("-", "").isalnum() or label.startswith("-") or label.endswith("-")
+                for label in domain.split(".")
+            )
+        ):
+            raise ValueError("Enter a valid email address")
+        return email
 
 
 class LoginRequest(BaseModel):
