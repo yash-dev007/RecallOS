@@ -4,11 +4,11 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpen, Brain, Loader2, Search, Trash2, Upload } from "lucide-react";
-import { api, apiFetch, type Book } from "@/lib/api";
+import { api, apiFetch, type Book, type UserProfile } from "@/lib/api";
 import { Shell } from "@/components/Shell";
 import { Dictation } from "@/components/Dictation";
 import { Badge, Button, Card, EmptyState, ErrorBanner, Input, Select } from "@/components/ui";
-import { LANGUAGES } from "@/lib/format";
+import { isSupportedLanguage, LANGUAGES } from "@/lib/format";
 
 const STATUS_TONE: Record<string, "sage" | "amber" | "red" | "forest"> = {
   ready: "sage",
@@ -25,7 +25,11 @@ export default function LibraryPage() {
   const [q, setQ] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [language, setLanguage] = useState("en-IN");
+  const me = useQuery({ queryKey: ["me"], queryFn: () => api.get<UserProfile>("/api/v1/me") });
+  const saved = me.data?.preferences.book_language;
+  const bookLanguage = saved && isSupportedLanguage(saved) ? saved : "en-IN";
+  const [pdfOverride, setLanguage] = useState<string>();
+  const language = pdfOverride ?? bookLanguage;
 
   const books = useQuery<Book[]>({
     queryKey: ["books", q],
@@ -191,20 +195,20 @@ export default function LibraryPage() {
       </div>
 
       <div className="mt-8">
-        <ManualBookHint />
+        <ManualBookHint language={bookLanguage} />
       </div>
     </Shell>
   );
 }
 
-function ManualBookHint() {
+function ManualBookHint({ language }: { language: string }) {
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const create = useMutation({
-    mutationFn: () => api.post<Book>("/api/v1/books", { title: title || "Untitled notes", text }),
+    mutationFn: () => api.post<Book>("/api/v1/books", { title: title || "Untitled notes", text, language }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["books"] });
       setOpen(false);
