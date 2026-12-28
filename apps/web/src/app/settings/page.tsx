@@ -131,6 +131,9 @@ export default function SettingsPage() {
         <p className="mt-1 text-sm text-charcoal/70">
           Delete your account and all associated books, notes, answers and revision history. This cannot be undone.
         </p>
+        {deleteAccount.isError && (
+          <ErrorBanner message="Couldn’t confirm account deletion. Refresh the page to check your account before trying again." />
+        )}
         <Button
           variant="danger"
           className="mt-3"
@@ -139,7 +142,7 @@ export default function SettingsPage() {
             if (window.confirm("Delete your RecallOS account permanently?")) deleteAccount.mutate();
           }}
         >
-          Delete account
+          {deleteAccount.isPending ? "Deleting account…" : "Delete account"}
         </Button>
       </Card>
       </aside>

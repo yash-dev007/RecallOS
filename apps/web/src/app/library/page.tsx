@@ -174,6 +174,8 @@ export default function LibraryPage() {
                   )}
                   <button
                     aria-label={`Delete ${book.title}`}
+                    disabled={remove.isPending}
+                    aria-busy={remove.isPending && remove.variables === book.id}
                     onClick={() => {
                       if (window.confirm(`Delete "${book.title}" and all its notes and revisions?`)) {
                         remove.mutate(book.id);
@@ -181,9 +183,14 @@ export default function LibraryPage() {
                     }}
                     className="ml-auto rounded-lg p-2 text-charcoal/50 hover:bg-red-50 hover:text-red-700"
                   >
-                    <Trash2 size={16} aria-hidden />
+                    {remove.isPending && remove.variables === book.id
+                      ? <Loader2 size={16} className="animate-spin" aria-hidden />
+                      : <Trash2 size={16} aria-hidden />}
                   </button>
                 </div>
+                {remove.isError && remove.variables === book.id && (
+                  <ErrorBanner message="Couldn’t confirm deletion. Refresh your library before trying again." />
+                )}
               </Card>
             ))}
           </div>
