@@ -7,6 +7,7 @@ import { ArrowRight, LayoutDashboard, LogOut, Plus } from "lucide-react";
 import { LessonExample } from "@/components/LessonExample";
 import { LandingNav, LandingScroll } from "@/components/LandingScroll";
 import { Brand } from "@/components/Brand";
+import { FeedbackBanner } from "@/components/ui";
 import "./landing.css";
 
 const questions = [
@@ -19,13 +20,14 @@ const questions = [
 ];
 
 export default function LandingPage() {
-  const { profile, logout } = useSession();
+  const { profile, logout, logoutNotice, clearLogoutNotice } = useSession();
   const name = profile?.display_name || profile?.email;
   const start = profile ? "/dashboard" : "/register";
   return (
     <LandingScroll>
+      <a href="#main-content" className="skip-link">Skip to main content</a>
       <header className="landing-header">
-        <div className="landing-frame mx-auto grid grid-cols-[1fr_auto] items-center px-5 md:grid-cols-[1fr_auto_1fr]">
+        <div className="landing-frame mx-auto grid grid-cols-[1fr_auto] items-center gap-3 px-5 md:grid-cols-[auto_1fr_auto]">
           <a href="#top" className="wordmark" aria-label="RecallOS home"><Brand /></a>
           <LandingNav />
           {profile ? (
@@ -35,7 +37,7 @@ export default function LandingPage() {
                 <LayoutDashboard size={18} aria-hidden />
                 <span>Open dashboard</span>
               </Link>
-              <button onClick={logout} title="Log out" aria-label="Log out" className="flex items-center gap-2 p-2 hover:text-forest">
+              <button type="button" onClick={logout} title="Log out" aria-label="Log out" className="flex items-center gap-2 p-2 hover:text-forest">
                 <LogOut size={17} aria-hidden /><span className="hidden xl:inline">Log out</span>
               </button>
             </div>
@@ -46,7 +48,12 @@ export default function LandingPage() {
           )}
         </div>
       </header>
-      <main>
+      <main id="main-content" tabIndex={-1}>
+        {logoutNotice && (
+          <div className="landing-frame mx-auto px-5 pt-4">
+            <FeedbackBanner tone="warning" message={logoutNotice} onDismiss={clearLogoutNotice} />
+          </div>
+        )}
         <LessonExample signedIn={!!profile} />
         <section id="faq" tabIndex={-1} aria-labelledby="faq-title">
           <div className="landing-frame mx-auto grid items-start gap-8 px-5 md:grid-cols-[38%_1fr] lg:gap-20">

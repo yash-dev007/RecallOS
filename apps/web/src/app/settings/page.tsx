@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, clearToken, type UserProfile } from "@/lib/api";
 import { LANGUAGES } from "@/lib/format";
+import { requestTour } from "@/lib/tour";
 import { Shell } from "@/components/Shell";
 import { Button, Card, ErrorBanner, Input, Select } from "@/components/ui";
 
@@ -105,6 +106,17 @@ export default function SettingsPage() {
 
       <aside className="space-y-5">
       <Card>
+        <h2>Getting started</h2>
+        <Button variant="secondary" className="mt-3" disabled={save.isPending || deleteAccount.isPending}
+          onClick={() => {
+            if (!me.data) return;
+            requestTour(queryClient, me.data.id);
+            router.push("/dashboard");
+          }}>
+          Restart tour
+        </Button>
+      </Card>
+      <Card>
         <h2 className="font-semibold">Privacy</h2>
         <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed text-charcoal/70">
           <li>Raw microphone audio is never stored — only your confirmed transcript.</li>
@@ -119,6 +131,9 @@ export default function SettingsPage() {
         <p className="mt-1 text-sm text-charcoal/70">
           Delete your account and all associated books, notes, answers and revision history. This cannot be undone.
         </p>
+        {deleteAccount.isError && (
+          <ErrorBanner message="Couldn’t confirm account deletion. Refresh the page to check your account before trying again." />
+        )}
         <Button
           variant="danger"
           className="mt-3"
@@ -127,7 +142,7 @@ export default function SettingsPage() {
             if (window.confirm("Delete your RecallOS account permanently?")) deleteAccount.mutate();
           }}
         >
-          Delete account
+          {deleteAccount.isPending ? "Deleting account…" : "Delete account"}
         </Button>
       </Card>
       </aside>

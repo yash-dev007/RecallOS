@@ -5,8 +5,11 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response, status
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app.core.config import get_settings
@@ -24,15 +27,10 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="RecallOS API", version="1.0.0", lifespan=lifespan)
-_cors_origins = ["http://localhost:3000", "http://127.0.0.1:3000"]
-for _origin in [settings.web_url, *settings.cors_origins.split(",")]:
-    _origin = _origin.strip().rstrip("/")
-    if _origin and _origin not in _cors_origins:
-        _cors_origins.append(_origin)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=_cors_origins,
-    # Vercel production/preview deployments (auth is a Bearer header, not cookies).
+    allow_origins=settings.cors_origins,
+    # Vercel preview deployments (auth is a Bearer header, not cookies).
     allow_origin_regex=r"https://[a-z0-9-]+\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
@@ -46,19 +44,29 @@ app.include_router(tutor.router, prefix=API)
 app.include_router(learning.router, prefix=API)
 
 
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError) -> Response:
+    if request.url.path.startswith(f"{API}/auth/"):
+        # The default "input" can contain a password or even the whole body.
+        issues = [{key: issue[key] for key in ("type", "loc", "msg")} for issue in exc.errors()]
+        return JSONResponse(status_code=422, content={"detail": issues})
+    return await request_validation_exception_handler(request, exc)
+
+
 @app.get("/api/v1/health/live")
 def health_live() -> dict:
     return {"status": "live", "ai_mode": settings.ai_provider_mode}
 
 
 @app.get("/api/v1/health/ready")
-def health_ready() -> dict:
+def health_ready(response: Response) -> dict:
     try:
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
         db_ok = True
     except Exception:
         db_ok = False
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
     return {
         "status": "ready" if db_ok else "degraded",
         "database": "ok" if db_ok else "unavailable",

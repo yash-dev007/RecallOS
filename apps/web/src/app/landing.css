@@ -3,18 +3,19 @@ html:has(.landing) {
   scroll-padding-top: var(--nav-height);
 }
 .landing {
-  --blue: #174fc1;
+  --blue: var(--color-forest);
   --orange: #e96424;
   --mist: #eff5fd;
-  background: #fffdf7;
-  color: #122343;
+  background: var(--color-ivory);
+  color: var(--color-charcoal);
+  overflow-x: clip;
 }
 .landing :is(a, button, summary) {
   transition: color .2s, background-color .2s, transform .2s;
 }
 .landing :is(a, summary):hover { color: var(--blue); }
 .landing :is(a, button):active { transform: translateY(1px); }
-.landing :is(.bg-charcoal, .cta, .listen):hover { background: #103889; color: white; }
+.landing :is(.bg-charcoal, .cta, .listen):hover { background: var(--color-forest-deep); color: white; }
 .landing-header {
   position: sticky;
   top: 0;
@@ -29,6 +30,7 @@ html:has(.landing) {
   gap: 18px;
 }
 .landing-header:has(.landing-account) nav { justify-self: center; }
+.landing-header nav { justify-self: center; }
 .landing-account {
   display: flex;
   align-items: center;
@@ -84,7 +86,7 @@ html:has(.landing) {
   box-shadow: 0 2px 5px #162e5017, 0 0 0 1px #162e5008;
 }
 .landing-header .join { background: var(--blue); box-shadow: 0 3px 9px #16398621; }
-.landing-header .join:hover { background: #103889; color: white; }
+.landing-header .join:hover { background: var(--color-forest-deep); color: white; }
 .join svg { transition: transform .2s; }
 .join:hover svg { transform: translateX(3px); }
 .hero {
@@ -102,7 +104,7 @@ html:has(.landing) {
 }
 .eyebrow svg { color: var(--orange); }
 .hero h1 {
-  font-family: Georgia, "Times New Roman", serif;
+  font-family: var(--font-display);
   font-size: min(8.25vw, 8.4rem);
   letter-spacing: -.055em;
   line-height: .99;
@@ -221,7 +223,8 @@ html:has(.landing) {
   left: 0;
   width: 100%;
   padding: 18px;
-  border-radius: 18px;
+  border: 1px solid #17386718;
+  border-radius: 16px;
   background: white;
   box-shadow: 0 6px 28px #0b274138;
 }
@@ -243,7 +246,7 @@ html:has(.landing) {
 }
 .tour-layout {
   display: grid;
-  grid-template-columns: 43% 51%;
+  grid-template-columns: minmax(0, 43%) minmax(0, 51%);
   justify-content: space-between;
   align-items: start;
 }
@@ -257,7 +260,7 @@ html:has(.landing) {
   padding-block: 32px;
 }
 .guide h2 {
-  font: clamp(36px, 4.45vw, 74px)/1.06 Georgia, serif;
+  font: clamp(36px, 4.45vw, 74px)/1.06 var(--font-display);
   letter-spacing: -.052em;
   margin: 14px 0 clamp(20px, 4vh, 48px);
 }
@@ -326,14 +329,15 @@ html:has(.landing) {
 }
 .sheet-bar span { margin-left: auto; font-size: 13px; font-weight: 400; color: #546580; }
 .scene h3, .sheet blockquote {
-  color: #122343;
-  font: clamp(23px, 2.15vw, 36px)/1.2 Georgia, serif;
+  color: var(--color-charcoal);
+  font: clamp(23px, 2.15vw, 36px)/1.2 var(--font-display);
   letter-spacing: -.03em;
   margin-bottom: 18px;
 }
 .sheet blockquote { font-size: clamp(20px, 1.7vw, 28px); line-height: 1.45; }
 .sheet mark { background: #ffdfae; color: inherit; }
 .source { display: flex; gap: 24px; align-items: center; margin-bottom: 24px; }
+.source > div:not(.cover) { min-width: 0; overflow-wrap: anywhere; }
 .source h3 { margin-block: 6px; }
 .cover {
   flex: 0 0 27%;
@@ -356,6 +360,7 @@ html:has(.landing) {
   margin-top: 20px;
 }
 .revision { display: flex; gap: 12px; font-size: .95em; }
+.revision p { margin-top: 4px; }
 .revision svg { flex: none; margin-top: 3px; color: var(--blue); }
 .next { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; margin-top: 24px; }
 .next:hover { text-decoration: underline; }
@@ -369,9 +374,10 @@ html:has(.landing) {
   border-radius: 12px;
   padding: 12px;
   margin-top: 10px;
+  transition: color .2s, background-color .2s, border-color .2s, transform .2s;
 }
 .choice span { flex: none; width: 30px; height: 30px; }
-.choice:hover, .choice[aria-pressed=true] { color: var(--blue); background: #edf4ff; }
+.choice:hover, .choice[aria-pressed=true] { color: var(--blue); background: #edf4ff; border-color: #174fc14d; }
 .short-label, .scene-intro { display: none; }
 @media (max-height: 700px) {
   .guide { padding-block: 12px; }
@@ -417,7 +423,8 @@ html:has(.landing) {
   .hero figure { max-width: min(42vw, 670px); }
 }
 @media (max-width: 1023px) {
-  .hero h1 { margin: 16px 0 26px; }
+  .hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding-block: 40px 64px; }
+  .hero h1 { font-size: clamp(42px, 6.8vw, 72px); margin: 16px 0 26px; }
   .hero .cta { padding: 14px 16px; gap: 10px; }
   .sample-track { font-size: 13px; }
   .player { gap: 10px; }
@@ -426,8 +433,8 @@ html:has(.landing) {
   html:has(.landing) { --nav-height: 112px; }
   .landing-header .landing-frame { padding-block: 8px; gap: 6px; }
   .wordmark span { font-size: 22px; }
-  .landing-header nav { grid-area: 2 / 1 / 3 / -1; padding: 2px; font-size: clamp(12px, 3.5vw, 14px); }
-  .landing-header nav a { padding: 9px 4px; flex: auto; text-align: center; }
+  .landing-header nav { grid-area: 2 / 1 / 3 / -1; justify-self: stretch; padding: 2px; font-size: clamp(12px, 3.5vw, 14px); }
+  .landing-header nav a { padding: 10px 6px; flex: auto; text-align: center; }
   .hero { grid-template-columns: 1fr; max-width: 540px; gap: 32px; padding-block: 24px 40px; }
   .hero h1 { font-size: min(18vw, 5.75rem); margin-bottom: 24px; }
   .hero .eyebrow { font-size: 14px; }
@@ -450,7 +457,7 @@ html:has(.landing) {
   padding-block: clamp(60px, 8vw, 120px);
 }
 .faq-intro h2 {
-  font: clamp(40px, 5.2vw, 84px)/1.02 Georgia, serif;
+  font: clamp(40px, 5.2vw, 84px)/1.02 var(--font-display);
   letter-spacing: -.055em;
 }
 .faq-intro em { display: block; color: var(--blue); }
@@ -502,7 +509,7 @@ html:has(.landing) {
   #faq details[open]::details-content { height: auto; opacity: 1; }
 }
 @media (max-width: 767px) {
-  .faq-intro { display: flex; align-items: center; justify-content: space-between; }
+  .faq-intro { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
   .faq-intro h2 { font-size: clamp(34px, 10vw, 52px); }
   .faq-intro img { width: 38%; margin: 0; }
   #faq details p { padding-right: 0; }
@@ -515,7 +522,7 @@ html:has(.landing) {
   background: linear-gradient(#eaf1fb, #eef6ff 50%, #fff1d9);
 }
 .closing h2 {
-  font: min(9.6vw, 78px)/1.06 Georgia, serif;
+  font: min(9.6vw, 78px)/1.06 var(--font-display);
   letter-spacing: -.05em;
 }
 .closing em { color: var(--blue); }

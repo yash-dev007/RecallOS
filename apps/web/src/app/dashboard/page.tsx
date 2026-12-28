@@ -6,6 +6,7 @@ import { ArrowRight, BookOpen, Brain, CalendarClock, Upload, Clock3 } from "luci
 import { api } from "@/lib/api";
 import Image from "next/image";
 import { Shell } from "@/components/Shell";
+import { StudyTour } from "@/components/StudyTour";
 import { Card, ErrorBanner } from "@/components/ui";
 
 interface Overview {
@@ -39,8 +40,8 @@ export default function DashboardPage() {
   return (
     <Shell>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1>Study <em>overview</em></h1>
-        <Link className="inline-flex items-center gap-2 text-sm font-semibold text-forest hover:underline" href="/library">
+        <h1 data-tour="overview">Study <em>overview</em></h1>
+        <Link data-tour="library" className="inline-flex items-center gap-2 text-sm font-semibold text-forest hover:underline" href="/library">
           Open library <ArrowRight size={16} aria-hidden />
         </Link>
       </div>
@@ -53,6 +54,7 @@ export default function DashboardPage() {
 
       {data && (
         <>
+          <StudyTour />
           <section className="study-feature mt-5">
             <div>
               <h2>{firstBook ? <>Add your <em>first book.</em></> : due ? <>{Math.min(5, due)} {due === 1 ? "idea" : "ideas"} to <em>revisit.</em></> : <>Ready for a <em>Brain Test?</em></>}</h2>
@@ -70,7 +72,7 @@ export default function DashboardPage() {
           </section>
           <nav className="overview-stats" aria-label="Your progress">
             {stats?.map(({ icon: Icon, label, value, note, href }) => (
-              <Link key={label} href={href}>
+              <Link key={label} href={href} data-tour={Icon === Brain ? "score" : href === "/revision" ? "revision" : undefined}>
                 <span className="flex items-center gap-2 text-sm font-medium"><Icon className="shrink-0 text-forest" size={17} aria-hidden />{label}</span>
                 <strong>{value}</strong>
                 <small>{note}</small>

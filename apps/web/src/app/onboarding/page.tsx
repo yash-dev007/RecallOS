@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type UserProfile } from "@/lib/api";
 import { LANGUAGES } from "@/lib/format";
+import { finishSetup } from "@/lib/tour";
 import { Shell } from "@/components/Shell";
 import { Button, Card, ErrorBanner, Input, Select } from "@/components/ui";
 
@@ -40,8 +41,8 @@ export default function OnboardingPage() {
         daily_goal_minutes: goal,
         onboarded: true,
       }),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["me"] });
+    onSuccess: (saved) => {
+      finishSetup(queryClient, saved);
       router.replace("/dashboard");
     },
     onError: (e) => setError(e instanceof Error ? e.message : "Could not save preferences"),

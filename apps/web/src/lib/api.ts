@@ -1,6 +1,7 @@
 import { isSupportedLanguage } from "./format";
 
-// Empty base = same-origin requests. On Vercel the root vercel.json rewrites
+// Empty base = same-origin requests (the Next server can reach the API even
+// when the browser is on a phone). On Vercel the root vercel.json rewrites
 // /api/* to the `api` service (the web service also holds a binding to it via
 // API_URL for server-side calls); locally next.config.ts proxies to the API.
 // `??` alone is not enough: an empty-string env var on Vercel must also fall back.
@@ -41,24 +42,68 @@ export class ApiError extends Error {
   }
 }
 
+export function formatApiError(
+  err: unknown,
+  fallback = "We couldn’t complete that request. Please try again."
+): string {
+  if (err instanceof ApiError) {
+    if (err.status >= 500) {
+      return "The server encountered an error. Please try again in a moment.";
+    }
+    return err.message || fallback;
+  }
+  if (err instanceof DOMException && (err.name === "AbortError" || err.name === "TimeoutError")) {
+    return "The request timed out. Please try again.";
+  }
+  if (err instanceof TypeError) {
+    return "Unable to reach the server. Please check your connection or try again later.";
+  }
+  if (err instanceof Error) {
+    const msg = err.message.trim();
+    if (/failed to fetch|networkerror|load failed/i.test(msg)) {
+      return "Unable to reach the server. Please check your connection or try again later.";
+    }
+    if (msg) return msg;
+  }
+  return fallback;
+}
+
+function responseDetail(data: unknown, fallback: string): string {
+  if (!data || typeof data !== "object" || !("detail" in data)) return fallback;
+  const detail = data.detail;
+  if (typeof detail === "string" && detail.trim()) return detail;
+  if (!Array.isArray(detail)) return fallback;
+  const messages = detail.flatMap((issue: unknown) => {
+    if (!issue || typeof issue !== "object" || !("msg" in issue) || typeof issue.msg !== "string") return [];
+    const location = "loc" in issue && Array.isArray(issue.loc)
+      ? issue.loc.filter((part: unknown) => typeof part === "string" || typeof part === "number")
+        .filter((part: string | number, index: number) => index !== 0 || !["body", "query", "path"].includes(String(part)))
+        .join(".")
+      : "";
+    return [location ? `${location}: ${issue.msg}` : issue.msg];
+  });
+  return messages.join("; ") || fallback;
+}
+
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = getToken();
-  const headers: Record<string, string> = {
-    ...(init.headers as Record<string, string> | undefined),
-  };
-  if (token) headers.Authorization = `Bearer ${token}`;
-  if (init.body && typeof init.body === "string") headers["Content-Type"] = "application/json";
+  const headers = new Headers(init.headers);
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  if (typeof init.body === "string" && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
 
   const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
   if (!res.ok) {
     let detail = `Request failed (${res.status})`;
     try {
-      const data = (await res.json()) as { detail?: string };
-      if (data.detail) detail = data.detail;
+      detail = responseDetail(await res.json(), detail);
     } catch {
       /* non-JSON error body */
     }
-    throw new ApiError(res.status, detail);
+    const error = new ApiError(res.status, detail);
+    if (res.status >= 500) error.message = formatApiError(error);
+    throw error;
   }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;

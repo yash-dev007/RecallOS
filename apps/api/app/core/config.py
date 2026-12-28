@@ -6,6 +6,7 @@ import os
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit
 
 
 def _load_dotenv() -> None:
@@ -36,6 +37,9 @@ def _normalize_database_url(url: str) -> str:
 @dataclass(frozen=True)
 class Settings:
     app_env: str = field(default_factory=lambda: os.getenv("APP_ENV", "development"))
+    web_url: str = field(
+        default_factory=lambda: os.getenv("WEB_URL", "http://localhost:3000").rstrip("/")
+    )
     database_url: str = field(
         default_factory=lambda: _normalize_database_url(
             os.getenv("DATABASE_URL", "sqlite:///./recallos.db")
@@ -44,8 +48,6 @@ class Settings:
     jwt_secret: str = field(
         default_factory=lambda: os.getenv("JWT_SECRET", "dev-only-change-me-in-production")
     )
-    web_url: str = field(default_factory=lambda: os.getenv("WEB_URL", "http://localhost:3000"))
-    cors_origins: str = field(default_factory=lambda: os.getenv("CORS_ORIGINS", ""))
     jwt_ttl_minutes: int = field(default_factory=lambda: int(os.getenv("JWT_TTL_MINUTES", "43200")))
     ai_provider_mode: str = field(
         default_factory=lambda: os.getenv("AI_PROVIDER_MODE", "mock").lower()
@@ -75,7 +77,9 @@ class Settings:
         # On Vercel only /tmp is writable (and ephemeral): uploaded PDFs are
         # processed right after upload, with extracted text kept in Postgres.
         default_factory=lambda: Path(
-            os.getenv("STORAGE_DIR", "/tmp/recallos-books" if os.getenv("VERCEL") else "./data/books")
+            os.getenv(
+                "STORAGE_DIR", "/tmp/recallos-books" if os.getenv("VERCEL") else "./data/books"
+            )
         )
     )
     max_upload_mb: int = field(default_factory=lambda: int(os.getenv("MAX_UPLOAD_MB", "100")))
@@ -89,6 +93,19 @@ class Settings:
     retrieve_top_k: int = 6
 
     def __post_init__(self) -> None:
+        origin = urlsplit(self.web_url)
+        if (
+            origin.scheme not in {"http", "https"}
+            or not origin.hostname
+            or origin.path
+            or origin.query
+            or origin.fragment
+            or origin.username is not None
+            or origin.password is not None
+        ):
+            raise ValueError(
+                "WEB_URL must be an exact HTTP(S) origin without a path or credentials"
+            )
         if self.app_env.strip().lower() == "production":
             if self.ai_provider_mode == "mock":
                 raise RuntimeError("AI_PROVIDER_MODE=mock is forbidden in production")
@@ -99,6 +116,12 @@ class Settings:
                 raise RuntimeError("Set a private JWT_SECRET in production")
         if self.ai_provider_mode not in {"mock", "live"}:
             raise RuntimeError(f"Unknown AI_PROVIDER_MODE: {self.ai_provider_mode!r}")
+
+    @property
+    def cors_origins(self) -> list[str]:
+        if self.app_env.strip().lower() == "production":
+            return [self.web_url]
+        return list(dict.fromkeys([self.web_url, "http://localhost:3000", "http://127.0.0.1:3000"]))
 
     @property
     def is_mock_ai(self) -> bool:

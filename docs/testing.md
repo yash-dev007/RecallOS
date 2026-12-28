@@ -5,8 +5,8 @@
 | Local check | Observed result |
 |---|---|
 | Fresh temporary copy, cached dependencies and alternate ports | The launcher served the homepage and the API reported a working database in mock AI mode. |
-| Backend | 34 tests passed. Two deprecation warnings concern the Starlette test client and an HTTP 422 constant. |
-| Frontend | Two tests passed for language and date formatting. |
+| Backend | 60 tests passed, including concurrent registration and rollback after a failed preferences insert. Two existing deprecation warnings concern the Starlette test client and an HTTP 422 constant. |
+| Frontend | 28 tests passed for API requests, error messages, account payloads, first-time setup, scrolling, language and date formatting. Lint, TypeScript and the production build also passed. |
 | [API exercise](api.md#try-one-answer) | The missing word scored 100. Retrying the submission left one review, due in one day. |
 | [Demo](demo.md) and [review example](memory.md) | The first question matched page 1, the two books produced a graph suggestion and the review gaps were 1, 6, 16 and 1 days. A low-confidence answer left the schedule alone. |
 | Docker Compose | Configuration validated with the PostgreSQL profile. Containers were not started. |
@@ -69,13 +69,28 @@ Stop the web development server before reinstalling packages or building. From `
 
 ```powershell
 npm ci
+npm audit --audit-level=moderate
 npm run lint
 npm run typecheck
 npm test
 npm run build
 ```
 
-[Frontend tests](../apps/web/src/lib/format.test.ts) cover language labels and relative dates. They do not drive a browser. The [CI workflow](../.github/workflows/ci.yml) defines the full sequence for pushes and pull requests.
+[Frontend tests](../apps/web/src/lib/api.test.ts) cover validation responses, unexpected error bodies, server error privacy and request headers, alongside account payloads, scrolling, language labels and relative dates. They do not drive a browser. The [CI workflow](../.github/workflows/ci.yml) defines the full sequence for pushes and pull requests.
+
+The engineering sprint added concurrent answer and review tests, rollback checks for page replacement, preference and score validation, configured CORS origins and readiness failures. See the [verification record](engineering-sprint.md) for environment limitations and remaining work.
+
+## Optional first-login browser check
+
+Use the API virtual environment and the production web build from the checks above. Build with the default local API and no browser URL override. Leave ports 8000 and 3416 free. From the repository root, use a separate Python environment with Playwright and Chromium installed.
+
+```powershell
+python -m pip install playwright
+python -m playwright install chromium
+python tests/check_first_login.py
+```
+
+The [browser check](../tests/check_first_login.py) starts Next.js and FastAPI on loopback with temporary SQLite storage and mock AI. It creates two disposable accounts and exercises signup errors, login, logout, the tour at phone and desktop widths, saved book language and interrupted deletion requests. It checks the local build independently of the [hosted API configuration](deployment.md#vercel-web-app).
 
 ## Manual release checklist
 

@@ -54,7 +54,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     <div className="workspace flex min-h-screen">
       <aside className="study-rail hidden lg:flex">
         <Link href="/dashboard" className="px-3"><Brand /></Link>
-        <nav className="study-nav" aria-label="Primary">{navigation}</nav>
+        <nav className="study-nav" aria-label="Primary" data-tour="navigation">{navigation}</nav>
         <div className="rail-account">
           <Link href="/settings" className="flex min-w-0 items-center gap-3">
             <span className="avatar" aria-hidden>{(profile?.display_name || profile?.email || "R").slice(0, 1).toUpperCase()}</span>
@@ -74,7 +74,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <header className="study-mobile lg:hidden" onKeyDown={e => { if (e.key === "Escape") setOpen(false); }}>
           <div className="flex items-center justify-between">
             <Link href="/dashboard"><Brand /></Link>
-            <button aria-label="Navigation" aria-expanded={open} aria-controls="mobile-nav"
+            <button aria-label="Navigation" data-tour="navigation" aria-expanded={open} aria-controls="mobile-nav"
               className="p-2" onClick={() => setOpen(!open)}>
               {open ? <X /> : <Menu />}
             </button>

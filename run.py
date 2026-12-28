@@ -177,12 +177,6 @@ def check_setup(args: argparse.Namespace) -> None:
             "add your Sarvam key there to go live).",
             GREEN,
         )
-    if args.frontend_port != 3000:
-        system(
-            "Custom frontend port: the API's CORS allows only :3000, "
-            "so browser calls from this port may be blocked.",
-            YELLOW,
-        )
 
 
 # --- Log streaming ----------------------------------------------------------
@@ -401,10 +395,8 @@ def main(argv: list[str] | None = None) -> int:
     frontend_cmd = ("npm install && " if install_frontend else "") + "npm run dev"
     if args.frontend_port != 3000:  # package.json already pins :3000
         frontend_cmd += f" -- --port {args.frontend_port}"
-    # Point the browser-side API calls at this backend unless the user set one.
-    web_env = {
-        "NEXT_PUBLIC_API_URL": os.environ.get("NEXT_PUBLIC_API_URL", backend_url)
-    }
+    # The web server forwards browser requests to the selected API port.
+    web_env = {"API_URL": backend_url}
     frontend = start_service("FRONTEND", WEB_DIR, frontend_cmd, web_env)
     if not wait_ready("Frontend", frontend_url, frontend, args.timeout):
         stop_services()
