@@ -35,6 +35,10 @@ flowchart TD
 | `/analytics` | Compare reading activity, score distribution and recent reviews. |
 | `/settings` | Adjust preferences, time zone and goals, or manage the account. |
 
+## First visit
+
+Saving language setup for the first time sets the existing profile flag `onboarded`. The web app then offers a five-step tour on the dashboard. The invitation is held once per account in the session query cache. Finishing, skipping, closing or refreshing leaves setup complete. Use **Settings → Restart tour** to return to the guide. Existing accounts with completed setup can use the same control.
+
 ## Language settings
 
 The reader uses the saved explanation language unless you change it on the page. The library uses your saved book language for new material.
