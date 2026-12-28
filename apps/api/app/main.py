@@ -24,9 +24,16 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="RecallOS API", version="1.0.0", lifespan=lifespan)
+_cors_origins = ["http://localhost:3000", "http://127.0.0.1:3000"]
+for _origin in [settings.web_url, *settings.cors_origins.split(",")]:
+    _origin = _origin.strip().rstrip("/")
+    if _origin and _origin not in _cors_origins:
+        _cors_origins.append(_origin)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_origins=_cors_origins,
+    # Vercel production/preview deployments (auth is a Bearer header, not cookies).
+    allow_origin_regex=r"https://[a-z0-9-]+\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

@@ -1,6 +1,22 @@
 import { isSupportedLanguage } from "./format";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+// Empty base = same-origin requests. On Vercel the root vercel.json rewrites
+// /api/* to the `api` service (the web service also holds a binding to it via
+// API_URL for server-side calls); locally next.config.ts proxies to the API.
+// `??` alone is not enough: an empty-string env var on Vercel must also fall back.
+function resolveApiBase(): string {
+  const configured = (process.env.NEXT_PUBLIC_API_URL ?? "").trim().replace(/\/+$/, "");
+  if (!configured) return "";
+  const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(configured);
+  const onLocalHost =
+    typeof window !== "undefined" && ["localhost", "127.0.0.1"].includes(window.location.hostname);
+  // A localhost base baked into a production build (copied local .env) is
+  // unreachable for real visitors; use the same-origin proxy instead.
+  if (isLocal && typeof window !== "undefined" && !onLocalHost) return "";
+  return configured;
+}
+
+const API_BASE = resolveApiBase();
 
 const TOKEN_KEY = "recallos-token";
 
