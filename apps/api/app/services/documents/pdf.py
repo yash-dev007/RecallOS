@@ -146,7 +146,7 @@ def process_book(db: Session, book: Book, job: ProcessingJob | None = None) -> B
     book.status = "processing"
     db.commit()
     try:
-        doc = extract_pdf(Path(book.storage_path), book.language)
+        doc = extract_pdf(_local_pdf_path(book), book.language)
         pieces = [
             (page, piece)
             for page, text in doc.pages
@@ -224,8 +224,39 @@ def process_book(db: Session, book: Book, job: ProcessingJob | None = None) -> B
         return book
 
 
+def _local_pdf_path(book: Book) -> Path:
+    """Resolve a book's PDF to a local path, downloading object-storage copies."""
+    from app.services import storage as object_storage
+
+    parsed = object_storage.parse_s3_uri(book.storage_path or "")
+    if parsed is None:
+        return Path(book.storage_path)
+    _bucket, key = parsed
+    settings = get_settings()
+    local = settings.storage_dir / f"{book.id}.pdf"
+    if not local.is_file():
+        object_storage.download(key, local, settings.max_upload_mb * 1024 * 1024)
+    return local
+
+
+def source_available(storage_path: str | None) -> bool:
+    if not storage_path:
+        return False
+    from app.services import storage as object_storage
+
+    if object_storage.parse_s3_uri(storage_path) is not None:
+        return True
+    return Path(storage_path).is_file()
+
+
 def remove_pdf(path: str | None) -> None:
     if path:
+        from app.services import storage as object_storage
+
+        parsed = object_storage.parse_s3_uri(path)
+        if parsed is not None:
+            object_storage.delete(parsed[1])
+            return
         file = Path(path)
         if file.parent.resolve() == get_settings().storage_dir.resolve() and file.is_file():
             file.unlink(missing_ok=True)

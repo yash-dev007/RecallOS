@@ -75,6 +75,16 @@ class BookCreate(BaseModel):
     text: str | None = Field(default=None, min_length=1, max_length=1_000_000)
 
 
+class UploadUrlRequest(BaseModel):
+    filename: str = Field(min_length=1, max_length=255)
+
+
+class UploadCompleteRequest(BaseModel):
+    key: str = Field(min_length=1, max_length=1024)
+    filename: str = Field(min_length=1, max_length=255)
+    language: Language = "en-IN"
+
+
 class ManualText(BaseModel):
     text: str = Field(min_length=1, max_length=1_000_000)
     page: int = Field(default=1, ge=1)

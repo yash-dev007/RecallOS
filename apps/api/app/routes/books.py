@@ -42,8 +42,17 @@ from app.schemas import (
     ManualText,
     ReadingSessionCreate,
     ReadingSessionPatch,
+    UploadCompleteRequest,
+    UploadUrlRequest,
 )
-from app.services.documents.pdf import chunk_text, content_hash, process_book, remove_pdf
+from app.services import storage as object_storage
+from app.services.documents.pdf import (
+    chunk_text,
+    content_hash,
+    process_book,
+    remove_pdf,
+    source_available,
+)
 from app.services.retrieval.embeddings import passage_vectors
 from app.services.sarvam.client import EMBEDDING_SIZE, SarvamUnavailable
 from app.services.serializers import book_out, chapter_out
@@ -145,6 +154,89 @@ async def upload_book(
     return book_out(book)
 
 
+@router.post("/books/upload-url")
+def upload_url(body: UploadUrlRequest, user: Profile = Depends(get_current_user)) -> dict:
+    """Mint a presigned URL so the browser uploads straight to object storage.
+
+    Hosting functions reject request bodies over ~4.5 MB (413), which most
+    real PDFs exceed; multipart /books/upload remains for small local files.
+    """
+    if not object_storage.enabled():
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Direct upload is not configured on this deployment",
+        )
+    if not body.filename.lower().endswith(".pdf"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Only PDF files are accepted")
+    key = f"books/{user.id}/{uuid.uuid4()}.pdf"
+    return {"url": object_storage.presigned_url("PUT", key), "key": key, "expires_in": 3600}
+
+
+@router.post("/books/upload-complete", status_code=status.HTTP_201_CREATED)
+def complete_upload(
+    body: UploadCompleteRequest,
+    background: BackgroundTasks,
+    user: Profile = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    settings = get_settings()
+    if not object_storage.enabled():
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Direct upload is not configured on this deployment",
+        )
+    if not body.key.startswith(f"books/{user.id}/") or not body.key.lower().endswith(".pdf"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid upload key")
+    if not body.filename.lower().endswith(".pdf"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Only PDF files are accepted")
+
+    local = settings.storage_dir / f"{uuid.uuid4()}.pdf"
+    try:
+        _size, digest = object_storage.download(
+            body.key, local, settings.max_upload_mb * 1024 * 1024
+        )
+    except object_storage.StorageTooLarge as exc:
+        raise HTTPException(
+            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "File exceeds size limit"
+        ) from exc
+    except object_storage.StorageObjectMissing as exc:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "Upload did not reach storage; try again"
+        ) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY, "Could not fetch the uploaded file from storage"
+        ) from exc
+
+    with open(local, "rb") as fh:
+        magic = fh.read(5)
+    if magic != b"%PDF-":
+        local.unlink(missing_ok=True)
+        object_storage.delete(body.key)
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Only PDF files are accepted")
+
+    duplicate = db.scalar(select(Book).where(Book.owner_id == user.id, Book.content_hash == digest))
+    if duplicate:
+        local.unlink(missing_ok=True)
+        object_storage.delete(body.key)
+        raise HTTPException(status.HTTP_409_CONFLICT, "This PDF is already in your library")
+
+    book = Book(
+        owner_id=user.id,
+        title=Path(body.filename).stem.replace("_", " "),
+        language=body.language,
+        content_hash=digest,
+        storage_path=object_storage.s3_uri(settings.storage_bucket, body.key),
+        status="uploaded",
+    )
+    db.add(book)
+    db.commit()
+    db.refresh(book)
+    local.replace(settings.storage_dir / f"{book.id}.pdf")
+    _enqueue(db, book, background)
+    return book_out(book)
+
+
 @router.get("/books")
 def list_books(
     q: str = Query(""),
@@ -237,7 +329,7 @@ def retry_book(
     db: Session = Depends(get_db),
 ) -> dict:
     book = owned_book(db, user, book_id)
-    if not book.storage_path or not Path(book.storage_path).is_file():
+    if not source_available(book.storage_path):
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, "Source PDF is missing; re-upload the book"
         )

@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpen, Brain, Loader2, Search, Trash2, Upload } from "lucide-react";
-import { api, apiFetch, type Book, type UserProfile } from "@/lib/api";
+import { ApiError, api, apiFetch, type Book, type UserProfile } from "@/lib/api";
 import { Shell } from "@/components/Shell";
 import { Dictation } from "@/components/Dictation";
 import { Badge, Button, Card, EmptyState, ErrorBanner, Input, Select } from "@/components/ui";
@@ -45,12 +45,33 @@ export default function LibraryPage() {
     setError(null);
     setUploading(true);
     try {
-      const form = new FormData();
-      form.append("file", file);
-      await apiFetch<Book>(`/api/v1/books/upload?language=${encodeURIComponent(language)}`, { method: "POST", body: form });
+      // Hosting functions reject bodies over ~4.5 MB (413); larger PDFs go
+      // straight to object storage via a presigned URL, then register here.
+      if (file.size > 4_000_000) {
+        const { url, key } = await api.post<{ url: string; key: string }>("/api/v1/books/upload-url", {
+          filename: file.name,
+        });
+        const put = await fetch(url, {
+          method: "PUT",
+          body: file,
+          headers: { "Content-Type": file.type || "application/pdf" },
+        });
+        if (!put.ok) throw new Error(`Direct upload failed (${put.status}). Please try again.`);
+        await api.post<Book>("/api/v1/books/upload-complete", { key, filename: file.name, language });
+      } else {
+        const form = new FormData();
+        form.append("file", file);
+        await apiFetch<Book>(`/api/v1/books/upload?language=${encodeURIComponent(language)}`, { method: "POST", body: form });
+      }
       await queryClient.invalidateQueries({ queryKey: ["books"] });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Upload failed");
+      setError(
+        e instanceof ApiError && e.status === 413
+          ? "This PDF exceeds the upload size limit."
+          : e instanceof Error
+            ? e.message
+            : "Upload failed",
+      );
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = "";

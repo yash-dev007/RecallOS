@@ -85,6 +85,22 @@ class Settings:
     )
     supabase_url: str = field(default_factory=lambda: os.getenv("SUPABASE_URL", ""))
     supabase_jwt_secret: str = field(default_factory=lambda: os.getenv("SUPABASE_JWT_SECRET", ""))
+    # Neon Object Storage (S3-compatible, path-style) for direct browser uploads.
+    aws_access_key_id: str = field(
+        default_factory=lambda: _clean_env(os.getenv("AWS_ACCESS_KEY_ID", ""))
+    )
+    aws_secret_access_key: str = field(
+        default_factory=lambda: _clean_env(os.getenv("AWS_SECRET_ACCESS_KEY", ""))
+    )
+    aws_endpoint_url_s3: str = field(
+        default_factory=lambda: _clean_env(os.getenv("AWS_ENDPOINT_URL_S3", "")).rstrip("/")
+    )
+    aws_region: str = field(
+        default_factory=lambda: _clean_env(os.getenv("AWS_REGION", "us-east-2")) or "us-east-2"
+    )
+    storage_bucket: str = field(
+        default_factory=lambda: _clean_env(os.getenv("NEON_STORAGE_BUCKET", "uploads")) or "uploads"
+    )
     storage_dir: Path = field(
         # On Vercel only /tmp is writable (and ephemeral): uploaded PDFs are
         # processed right after upload, with extracted text kept in Postgres.
