@@ -216,9 +216,9 @@ def create_learning_session(
             body.question_count,
             candidates=[sentence for _chunk, sentence in candidates],
         )
-        grounded = grounded_questions(
-            generated.questions, chunks, candidates=candidates
-        )[: body.question_count]
+        grounded = grounded_questions(generated.questions, chunks, candidates=candidates)[
+            : body.question_count
+        ]
         if not grounded:
             raise SarvamUnavailable(
                 "No questions could be matched to the text. Try another chapter."

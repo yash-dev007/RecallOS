@@ -347,9 +347,7 @@ def test_paraphrased_evidence_aligns_to_a_real_source_sentence():
     assert len(matched) == 1
     saved, source = matched[0]
     assert source.page_start == 1
-    assert saved.evidence == (
-        "सूरज की गर्मी से झीलों, नदियों और समुद्रों का पानी वाष्प बनकर ऊपर उठता है।"
-    )
+    assert saved.evidence == ("सूरज की गर्मी से झीलों, नदियों और समुद्रों का पानी वाष्प बनकर ऊपर उठता है।")
 
 
 def test_evidence_index_cites_the_exact_candidate_sentence():
