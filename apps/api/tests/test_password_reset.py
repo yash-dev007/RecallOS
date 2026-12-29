@@ -121,9 +121,7 @@ def test_reset_password_rejects_bad_expired_and_wrong_purpose_tokens(monkeypatch
 
         # A token minted with an already-past expiry is rejected.
         monkeypatch.setattr(security, "PASSWORD_RESET_TTL_MINUTES", -1)
-        user = client.get(
-            "/api/v1/me", headers={"Authorization": f"Bearer {session_token}"}
-        ).json()
+        user = client.get("/api/v1/me", headers={"Authorization": f"Bearer {session_token}"}).json()
         expired = security.create_password_reset_token(user["id"], "some-hash")
         monkeypatch.undo()
         _fresh_limits(monkeypatch)

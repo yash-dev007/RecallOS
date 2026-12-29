@@ -75,16 +75,16 @@ def retrieve(
             cond = or_(
                 *[
                     DocumentChunk.text.ilike(
-                        "%" + term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%",
+                        "%"
+                        + term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                        + "%",
                         escape="\\",
                     )
                     for term in terms
                 ]
             )
         else:
-            cond = or_(
-                *[DocumentChunk.text.contains(term, autoescape=True) for term in terms]
-            )
+            cond = or_(*[DocumentChunk.text.contains(term, autoescape=True) for term in terms])
         candidate_rows = list(
             db.execute(
                 stmt.with_only_columns(*columns)

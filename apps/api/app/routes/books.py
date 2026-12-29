@@ -127,11 +127,7 @@ def _validate_pdf_upload(data: bytes | None = None, path: Path | None = None) ->
     if b"%%EOF" not in tail:
         raise HTTPException(*unreadable)
     try:
-        doc = (
-            fitz.open(stream=data, filetype="pdf")
-            if data is not None
-            else fitz.open(path)
-        )
+        doc = fitz.open(stream=data, filetype="pdf") if data is not None else fitz.open(path)
     except Exception:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
@@ -366,7 +362,9 @@ def list_books(
                 Book.title.ilike(like, escape="\\") | Book.author.ilike(like, escape="\\")
             )
         else:
-            stmt = stmt.where(Book.title.contains(q, autoescape=True) | Book.author.contains(q, autoescape=True))
+            stmt = stmt.where(
+                Book.title.contains(q, autoescape=True) | Book.author.contains(q, autoescape=True)
+            )
     stmt = stmt.order_by(Book.created_at.desc()).limit(limit)
     return [book_out(b) for b in db.scalars(stmt)]
 
@@ -521,9 +519,7 @@ def _run_reindex(book_id: str, chunk_ids: list[str]) -> None:
     """Embed local chunks in the background; failures leave the old index intact."""
     db = SessionLocal()
     try:
-        chunks = list(
-            db.scalars(select(DocumentChunk).where(DocumentChunk.id.in_(chunk_ids)))
-        )
+        chunks = list(db.scalars(select(DocumentChunk).where(DocumentChunk.id.in_(chunk_ids))))
         if not chunks:
             return
         vectors = passage_vectors([chunk.text for chunk in chunks])

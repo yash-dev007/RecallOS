@@ -194,9 +194,7 @@ def register(body: RegisterRequest, request: Request, db: Session = Depends(get_
 
 
 @router.post("/auth/verify-email")
-def verify_email(
-    body: VerifyEmailRequest, request: Request, db: Session = Depends(get_db)
-) -> dict:
+def verify_email(body: VerifyEmailRequest, request: Request, db: Session = Depends(get_db)) -> dict:
     retry = _VERIFY_ATTEMPTS.retry_after(_client_ip(request))
     if retry:
         raise _too_many(retry)
