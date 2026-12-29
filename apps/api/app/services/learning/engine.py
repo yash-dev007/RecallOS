@@ -24,6 +24,10 @@ RUBRIC = {
 
 class GeneratedQuestion(BaseModel):
     evidence: str = ""
+    # 1-based index into the numbered evidence_candidates sent with the request;
+    # lets the model cite a verbatim sentence without copying it (which it often
+    # paraphrases in non-Latin scripts).
+    evidence_index: int | None = None
     prompt: str
     question_type: str = "explanation"
     expected_concepts: list[str] = Field(default_factory=list)
@@ -227,9 +231,16 @@ def mock_evaluation(payload_text: str) -> dict:
 # ------------------------------------------------------------------ live paths
 
 
-def generate_questions(context_text: str, count: int = 5) -> GeneratedQuestions:
+def generate_questions(
+    context_text: str, count: int = 5, candidates: list[str] | None = None
+) -> GeneratedQuestions:
     client = get_sarvam_client()
-    payload = json.dumps({"passages": context_text, "count": count})
+    data: dict = {"passages": context_text, "count": count}
+    if candidates:
+        data["evidence_candidates"] = [
+            {"n": i + 1, "text": sentence} for i, sentence in enumerate(candidates)
+        ]
+    payload = json.dumps(data)
     from app.prompts import QUESTION_GENERATOR_SYSTEM
 
     result = client.generate_structured(

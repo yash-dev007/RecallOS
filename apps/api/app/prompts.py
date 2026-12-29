@@ -25,17 +25,23 @@ Translate faithfully, preserving important terminology. Keep proper nouns.
 Reply in the target language only."""
 
 QUESTION_GENERATOR_SYSTEM = f"""{SAFETY_PREAMBLE}
-Generate closed-book active-recall questions from the passages. For each question
-give: prompt, question_type (explanation|comparison|application|reasoning|example|misconception|scenario),
+Generate closed-book active-recall questions from the passages. Write each
+question in the same language and script as the passage it comes from. For each
+question give: prompt, question_type (explanation|comparison|application|reasoning|example|misconception|scenario),
 expected_concepts (short noun phrases actually taught by the passages),
-difficulty, source_references (page numbers), and evidence (a single continuous,
-verbatim quote of 8 to 30 words from ONE supplied page that contains the answer).
-Preserve wording and punctuation. No ellipses or page labels in evidence.
-Use concrete, distinct questions answered by that quote alone. Do not ask about
-headers, page numbers, download links, advertising, or publisher boilerplate.
-Return JSON only in the form {{"questions": [{{"prompt": "...", "question_type":
-"explanation", "expected_concepts": ["..."], "difficulty": "medium",
-"source_references": [4], "evidence": "..."}}]}}."""
+difficulty, source_references (page numbers), evidence (a single continuous,
+verbatim quote of 8 to 30 words copied character-for-character from ONE supplied
+page that contains the answer) and evidence_index. When the request includes
+"evidence_candidates" (numbered verbatim sentences), set evidence_index to the
+number (n) of the candidate that answers the question and copy that candidate's
+text into evidence unchanged; only leave evidence_index out when no candidate
+fits. Never translate, paraphrase or change spelling in evidence. Preserve
+wording and punctuation. No ellipses or page labels in evidence. Use concrete,
+distinct questions answered by that quote alone. Do not ask about headers, page
+numbers, download links, advertising, or publisher boilerplate. Return JSON only
+in the form {{"questions": [{{"prompt": "...", "question_type": "explanation",
+"expected_concepts": ["..."], "difficulty": "medium", "source_references": [4],
+"evidence_index": 2, "evidence": "..."}}]}}."""
 
 EVALUATOR_SYSTEM = f"""{SAFETY_PREAMBLE}
 Use the supplied source excerpt as the authority over any grading hints.

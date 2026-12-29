@@ -1,6 +1,7 @@
 """Present legacy keyword schedules with context without replacing their review IDs."""
 
 import re
+import unicodedata
 from collections import defaultdict
 
 from sqlalchemy import select
@@ -22,7 +23,93 @@ def clean_text(text: str) -> str:
     return " ".join(text.replace("\u00ad", "").split())
 
 
-def grounded_questions(questions: list[GeneratedQuestion], chunks: list[DocumentChunk]):
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?।॥])\s+")
+_WORD_RE = re.compile(r"[\w\u0900-\u097f]+", re.UNICODE)
+# Share of a paraphrased quote's words that must occur somewhere in the source
+# chunk before the chunk is accepted as its grounding.
+_PARAPHRASE_OVERLAP = 0.6
+_CANDIDATE_LIMIT = 40
+
+
+def evidence_candidates(chunks: list[DocumentChunk]) -> list[tuple[DocumentChunk, str]]:
+    """Verbatim sentences offered to the question generator as numbered quotes.
+
+    The model picks a candidate by index, so evidence stays exact in every
+    language even when the model would paraphrase a free-form quote.
+    """
+    candidates: list[tuple[DocumentChunk, str]] = []
+    for chunk in chunks:
+        for sentence in _SENTENCE_SPLIT.split(clean_text(chunk.text)):
+            sentence = sentence.strip()
+            word_count = len(sentence.split())
+            if 8 <= word_count <= 45 and 40 <= len(sentence) <= 420:
+                candidates.append((chunk, sentence))
+    if len(candidates) > _CANDIDATE_LIMIT:
+        step = len(candidates) / _CANDIDATE_LIMIT
+        candidates = [candidates[int(i * step)] for i in range(_CANDIDATE_LIMIT)]
+    return candidates
+
+
+def _quote_words(text: str) -> set[str]:
+    normalized = unicodedata.normalize("NFC", text).casefold()
+    return set(_WORD_RE.findall(normalized))
+
+
+def _best_sentence(quote_words: set[str], text: str) -> tuple[float, str]:
+    """Source sentence sharing the most words with the quote."""
+    best_score, best_sentence = 0.0, ""
+    for sentence in _SENTENCE_SPLIT.split(text):
+        sentence = sentence.strip()
+        if not sentence:
+            continue
+        sentence_words = _quote_words(sentence)
+        if len(sentence_words) < 5:
+            continue
+        score = len(quote_words & sentence_words) / len(quote_words)
+        if score > best_score:
+            best_score, best_sentence = score, sentence
+    return best_score, best_sentence
+
+
+def _paraphrased_source(
+    quote: str, sources: list[tuple[DocumentChunk, str]]
+) -> tuple[DocumentChunk, str] | None:
+    """Ground a paraphrased quote in the chunk that supports most of its words.
+
+    Models sometimes rewrite the evidence in their own words (especially for
+    Indic scripts) instead of copying it. We accept such a quote only when at
+    least half of its words — including two longer content words, when present —
+    occur in one source chunk, then attach the closest real sentence as the
+    evidence so invented quotes stay out and citations remain genuine.
+    """
+    quote_words = _quote_words(quote)
+    if len(quote_words) < 5:
+        return None
+    quote_content = {w for w in quote_words if len(w) >= 4}
+    min_content = min(2, len(quote_content))
+    best: tuple[float, float, DocumentChunk, str] | None = None
+    for chunk, text in sources:
+        chunk_words = _quote_words(text)
+        shared = quote_words & chunk_words
+        coverage = len(shared) / len(quote_words)
+        if coverage < _PARAPHRASE_OVERLAP or len(shared & quote_content) < min_content:
+            continue
+        sentence_score, sentence = _best_sentence(quote_words, text)
+        if not sentence:
+            continue
+        candidate = (coverage, sentence_score, chunk, sentence)
+        if best is None or candidate[:2] > best[:2]:
+            best = candidate
+    if best is None:
+        return None
+    return best[2], best[3]
+
+
+def grounded_questions(
+    questions: list[GeneratedQuestion],
+    chunks: list[DocumentChunk],
+    candidates: list[tuple[DocumentChunk, str]] | None = None,
+):
     """Resolve a page from the supplied text, never from a generated page number alone."""
     sources = [(chunk, clean_text(chunk.text)) for chunk in chunks]
     seen = set()
@@ -37,6 +124,15 @@ def grounded_questions(questions: list[GeneratedQuestion], chunks: list[Document
         words = re.findall(r"[\w\u0900-\u097f]+", quote)
         if len(words) < 5 or not q.prompt.strip() or not q.expected_concepts:
             continue
+        # Preferred path: the generator cited one of the numbered verbatim
+        # candidates, so take that exact source sentence and its chunk.
+        index = q.evidence_index
+        if candidates and isinstance(index, int) and 1 <= index <= len(candidates):
+            chunk, sentence = candidates[index - 1]
+            q.evidence = sentence
+            seen.add(q.prompt.casefold())
+            matched.append((q, chunk))
+            continue
         # Only typographic quotation marks, whitespace and terminal punctuation can vary.
         quote = quote.strip("‘’“”.,!? ")
         straight = str.maketrans("‘’“”", "''\"\"")
@@ -48,13 +144,19 @@ def grounded_questions(questions: list[GeneratedQuestion], chunks: list[Document
             for c, text in sources
             if (match := pattern.search(text.translate(straight)))
         ]
-        if not candidates:
-            continue
-        chunk, text, match = next(
-            (item for item in candidates if item[0].page_start in q.source_references),
-            candidates[0],
-        )
-        q.evidence = text[match.start() : match.end()]
+        if candidates:
+            chunk, text, match = next(
+                (item for item in candidates if item[0].page_start in q.source_references),
+                candidates[0],
+            )
+            q.evidence = text[match.start() : match.end()]
+        else:
+            # Paraphrased evidence: replace it with the real source sentence so
+            # the question still cites the book instead of being discarded.
+            grounded = _paraphrased_source(quote, sources)
+            if grounded is None:
+                continue
+            chunk, q.evidence = grounded
         seen.add(q.prompt.casefold())
         matched.append((q, chunk))
     return matched

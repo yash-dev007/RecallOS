@@ -44,6 +44,7 @@ from app.services.learning.engine import (
 )
 from app.services.learning.study import (
     clean_text,
+    evidence_candidates,
     grounded_questions,
     library_matches,
     recover_excerpt,
@@ -209,8 +210,15 @@ def create_learning_session(
     context = "\n\n".join(f"[page {c.page_start}] {clean_text(c.text)}" for c in chunks)
     started = time.monotonic()
     try:
-        generated = generate_questions(context, body.question_count)
-        grounded = grounded_questions(generated.questions, chunks)[: body.question_count]
+        candidates = evidence_candidates(chunks)
+        generated = generate_questions(
+            context,
+            body.question_count,
+            candidates=[sentence for _chunk, sentence in candidates],
+        )
+        grounded = grounded_questions(
+            generated.questions, chunks, candidates=candidates
+        )[: body.question_count]
         if not grounded:
             raise SarvamUnavailable(
                 "No questions could be matched to the text. Try another chapter."

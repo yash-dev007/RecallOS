@@ -321,6 +321,64 @@ def test_questions_need_contiguous_evidence_from_a_real_page():
     assert saved.evidence in text and "cats eat bats" in saved.evidence
 
 
+def test_paraphrased_evidence_aligns_to_a_real_source_sentence():
+    from app.models import DocumentChunk
+    from app.services.learning.engine import GeneratedQuestion
+    from app.services.learning.study import grounded_questions
+
+    text = (
+        "सूरज की गर्मी से झीलों, नदियों और समुद्रों का पानी वाष्प बनकर ऊपर उठता है। "
+        "जब वाष्प ठंडी होती है तो वह छोटी बूंदों में बदलकर बादल बनाती है।"
+    )
+    chunk = DocumentChunk(page_start=1, text=text)
+    question = GeneratedQuestion(
+        prompt="सूरज की गर्मी से पानी वाष्प बनकर ऊपर क्यों उठता है?",
+        expected_concepts=["वाष्प"],
+        source_references=[1],
+        evidence="सूरज की गर्मी से भापें, और जलकणों का पानी वाष्प बनकर ऊपर उठते हैं।",
+    )
+    invented = question.model_copy(
+        update={
+            "prompt": "Which planet is closest to the Sun?",
+            "evidence": "Mercury is the smallest planet and the closest to the Sun in the whole solar system.",
+        }
+    )
+    matched = grounded_questions([question, invented], [chunk])
+    assert len(matched) == 1
+    saved, source = matched[0]
+    assert source.page_start == 1
+    assert saved.evidence == (
+        "सूरज की गर्मी से झीलों, नदियों और समुद्रों का पानी वाष्प बनकर ऊपर उठता है।"
+    )
+
+
+def test_evidence_index_cites_the_exact_candidate_sentence():
+    from app.models import DocumentChunk
+    from app.services.learning.engine import GeneratedQuestion
+    from app.services.learning.study import evidence_candidates, grounded_questions
+
+    text = (
+        "सूरज की गर्मी से झीलों, नदियों और समुद्रों का पानी वाष्प बनकर ऊपर उठता है। "
+        "जब वाष्प ठंडी होती है तो वह छोटी बूंदों में बदलकर बादल बनाती है।"
+    )
+    chunk = DocumentChunk(page_start=3, text=text)
+    candidates = evidence_candidates([chunk])
+    assert len(candidates) == 2
+    question = GeneratedQuestion(
+        prompt="बादल कैसे बनते हैं?",
+        expected_concepts=["वाष्प", "बादल"],
+        source_references=[3],
+        evidence="वाष्प ठंडी होकर बूंदों में बदल जाती है और उससे बादल बन जाते हैं।",
+        evidence_index=2,
+    )
+    matched = grounded_questions([question], [chunk], candidates=candidates)
+    assert len(matched) == 1
+    saved, source = matched[0]
+    assert source.page_start == 3
+    assert saved.evidence == candidates[1][1]
+    assert saved.evidence in text
+
+
 def test_unsupported_connection_cannot_be_accepted():
     from app.models import ConceptRelationship
     from app.routes.learning import valid_link
