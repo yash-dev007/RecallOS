@@ -100,7 +100,9 @@ def test_public_sample_failure_is_negatively_cached_without_leaking_detail(monke
     class Provider:
         def synthesize(self, text, language, speaker=""):
             calls.append(language)
-            raise SarvamUnavailable("Sarvam /text-to-speech failed with HTTP 500: secret upstream body")
+            raise SarvamUnavailable(
+                "Sarvam /text-to-speech failed with HTTP 500: secret upstream body"
+            )
 
     monkeypatch.setattr(tutor, "get_sarvam_client", lambda: Provider())
     monkeypatch.setattr(tutor, "_SAMPLE_AUDIO", {})
@@ -199,9 +201,7 @@ def test_dictate_rate_limit_and_degraded_false(monkeypatch):
         headers = {"Authorization": f"Bearer {registered.json()['access_token']}"}
         files = {"file": ("clip.webm", b"audio", "audio/webm")}
         for _ in range(2):
-            ok = client.post(
-                "/api/v1/voice/dictate?purpose=note", headers=headers, files=files
-            )
+            ok = client.post("/api/v1/voice/dictate?purpose=note", headers=headers, files=files)
             assert ok.status_code == 200, ok.text
             assert ok.json()["degraded"] is False
         blocked = client.post("/api/v1/voice/dictate?purpose=note", headers=headers, files=files)

@@ -144,32 +144,29 @@ def test_client_ip_ignores_client_supplied_forwarded_entries(monkeypatch):
 
     def make_request(xff: str) -> Request:
         headers = [(b"x-forwarded-for", xff.encode())] if xff else []
-        return Request(
-            {"type": "http", "headers": headers, "client": ("10.0.0.5", 1234)}
-        )
+        return Request({"type": "http", "headers": headers, "client": ("10.0.0.5", 1234)})
 
     base = security.get_settings()
-    monkeypatch.setattr(
-        auth_routes, "get_settings", lambda: replace(base, trusted_proxy_hops=1)
-    )
+    monkeypatch.setattr(auth_routes, "get_settings", lambda: replace(base, trusted_proxy_hops=1))
     # Leftmost values are client-controlled; only the proxy-appended rightmost counts.
     assert auth_routes._client_ip(make_request("1.2.3.4, 198.51.100.7")) == "198.51.100.7"
     assert auth_routes._client_ip(make_request("")) == "10.0.0.5"
-    monkeypatch.setattr(
-        auth_routes, "get_settings", lambda: replace(base, trusted_proxy_hops=0)
-    )
+    monkeypatch.setattr(auth_routes, "get_settings", lambda: replace(base, trusted_proxy_hops=0))
     assert auth_routes._client_ip(make_request("1.2.3.4")) == "10.0.0.5"
 
 
 def test_supabase_anon_role_token_is_rejected(monkeypatch):
     supabase_secret = "supabase-test-secret"
-    settings = replace(
-        security.get_settings(), supabase_jwt_secret=supabase_secret
-    )
+    settings = replace(security.get_settings(), supabase_jwt_secret=supabase_secret)
     monkeypatch.setattr(security, "get_settings", lambda: settings)
     anon = _signed(
         {"alg": "HS256", "typ": "JWT"},
-        {"sub": "anon-user", "email": "anon@example.org", "role": "anon", "exp": int(time.time()) + 600},
+        {
+            "sub": "anon-user",
+            "email": "anon@example.org",
+            "role": "anon",
+            "exp": int(time.time()) + 600,
+        },
         supabase_secret,
     )
     with TestClient(app) as client:

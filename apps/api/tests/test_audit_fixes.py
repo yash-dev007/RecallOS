@@ -9,11 +9,17 @@ from tests.test_r1_flow import make_pdf_bytes, register
 def test_manual_book_duplicates_and_title_collisions():
     with TestClient(app) as client:
         headers = register(client, "manual-dupes@example.org")
-        first = client.post("/api/v1/books", headers=headers, json={"title": "a b", "text": "hello world"})
+        first = client.post(
+            "/api/v1/books", headers=headers, json={"title": "a b", "text": "hello world"}
+        )
         assert first.status_code == 201
-        again = client.post("/api/v1/books", headers=headers, json={"title": "A B", "text": "other"})
+        again = client.post(
+            "/api/v1/books", headers=headers, json={"title": "A B", "text": "other"}
+        )
         assert again.status_code == 409
-        distinct = client.post("/api/v1/books", headers=headers, json={"title": "a-b", "text": "other"})
+        distinct = client.post(
+            "/api/v1/books", headers=headers, json={"title": "a-b", "text": "other"}
+        )
         assert distinct.status_code == 201
         empty = client.post("/api/v1/books", headers=headers, json={"title": "empty"})
         assert empty.status_code == 201

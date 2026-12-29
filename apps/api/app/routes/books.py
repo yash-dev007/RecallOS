@@ -182,7 +182,9 @@ async def upload_book(
     except IntegrityError:
         db.rollback()
         stored.unlink(missing_ok=True)
-        raise HTTPException(status.HTTP_409_CONFLICT, "This PDF is already in your library") from None
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "This PDF is already in your library"
+        ) from None
     db.refresh(book)
     _enqueue(db, book, background)
     return book_out(book)
@@ -271,7 +273,9 @@ def complete_upload(
         db.rollback()
         local.unlink(missing_ok=True)
         object_storage.delete(body.key)
-        raise HTTPException(status.HTTP_409_CONFLICT, "This PDF is already in your library") from None
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "This PDF is already in your library"
+        ) from None
     db.refresh(book)
     local.replace(settings.storage_dir / f"{book.id}.pdf")
     _enqueue(db, book, background)

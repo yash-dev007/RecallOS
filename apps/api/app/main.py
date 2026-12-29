@@ -49,6 +49,7 @@ async def security_headers(request: Request, call_next):
         response.headers.setdefault("Cache-Control", "no-store")
     return response
 
+
 API = "/api/v1"
 app.include_router(auth.router, prefix=API)
 app.include_router(books.router, prefix=API)

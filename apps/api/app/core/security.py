@@ -86,11 +86,7 @@ def decode_token(token: str, secret: str) -> dict:
     if not isinstance(payload, dict):
         raise ValueError("malformed token")  # noqa: TRY004 - callers catch ValueError
     exp = payload.get("exp")
-    if (
-        not isinstance(exp, (int, float))
-        or isinstance(exp, bool)
-        or int(exp) <= int(time.time())
-    ):
+    if not isinstance(exp, (int, float)) or isinstance(exp, bool) or int(exp) <= int(time.time()):
         raise ValueError("token expired")
     return payload
 

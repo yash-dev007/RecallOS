@@ -360,10 +360,15 @@ _STT_BURST = SlidingWindowLimiter(limit=6, window_seconds=15)
 _STT_SUSTAINED = SlidingWindowLimiter(limit=40, window_seconds=10 * 60)
 
 
-def _check_stt_limit(user_id: str, burst: SlidingWindowLimiter, sustained: SlidingWindowLimiter, prefix: str) -> None:
+def _check_stt_limit(
+    user_id: str, burst: SlidingWindowLimiter, sustained: SlidingWindowLimiter, prefix: str
+) -> None:
     waits = [
         wait
-        for limiter, key in ((burst, f"{prefix}-burst:{user_id}"), (sustained, f"{prefix}:{user_id}"))
+        for limiter, key in (
+            (burst, f"{prefix}-burst:{user_id}"),
+            (sustained, f"{prefix}:{user_id}"),
+        )
         if (wait := limiter.retry_after(key))
     ]
     if waits:
