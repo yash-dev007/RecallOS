@@ -252,7 +252,7 @@ html:has(.landing) {
   border-radius: 26px;
   box-shadow: 0 14px 35px #1b335720, 0 3px 7px #1b335710;
 }
-.listen { flex: none; width: 46px; height: 46px; }
+.listen { flex: none; min-width: 46px; height: 46px; padding: 0 14px; gap: 6px; font-size: 14px; font-weight: 600; white-space: nowrap; }
 .sample-track {
   min-width: 0;
   flex: 1;
@@ -530,7 +530,7 @@ html:has(.landing) {
   .hero a { font-size: 15px; }
   .player { gap: 10px; padding: 7px; }
   .player .language select { height: 42px; width: 126px; }
-  .listen { width: 42px; height: 42px; }
+  .listen { min-width: 42px; height: 42px; padding: 0 12px; }
 }
 @media (max-width: 370px) {
   .player .language svg:first-child { display: none; }
