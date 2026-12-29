@@ -46,18 +46,21 @@ def test_bulbul_pro_chunks_and_merges_wav(live, monkeypatch):
         assert payload["language_code"] == "mr-IN"
         assert 0 < len(payload["text"]) <= 500
         calls.append(payload["text"])
+        # Chunks run in parallel now, so label by content, not arrival order.
+        marker = int(payload["text"].split()[0].removeprefix("Marker"))
         clip = io.BytesIO()
         with wave.open(clip, "wb") as writer:
             writer.setparams((1, 1, 22050, 0, "NONE", ""))
-            writer.writeframes(bytes([len(calls)]))
+            writer.writeframes(bytes([marker + 1]))
         return {"audios": [base64.b64encode(clip.getvalue()).decode()]}
 
     monkeypatch.setattr(live, "_post", speech)
-    text = "अ" * 1001
+    text = " ".join(f"Marker{i} " + "x" * 480 + "." for i in range(3))
     audio = live.synthesize(text, "mr-IN")
-    assert "".join(calls) == text
+    assert sorted(int(c.split()[0].removeprefix("Marker")) for c in calls) == [0, 1, 2]
     with wave.open(io.BytesIO(audio), "rb") as reader:
-        assert reader.readframes(4) == bytes([1, 2, 3])
+        # Merged in input order despite parallel completion order.
+        assert reader.readframes(3) == bytes([1, 2, 3])
 
 
 def test_public_sample_uses_bulbul_and_caches(monkeypatch):
@@ -217,12 +220,14 @@ def test_mayura_keeps_long_sentences(live, monkeypatch):
         assert payload["model"] == "mayura:v1"
         assert len(payload["input"]) <= 1000
         calls.append(payload["input"])
-        return {"translated_text": "ok"}
+        return {"translated_text": payload["input"]}
 
     monkeypatch.setattr(live, "_post", translate)
     text = "word " * 501 + "end"
-    live.translate(text, "auto", "mr-IN")
-    assert " ".join(calls) == text
+    # Echo stub: result equality proves chunks reassembled in input order
+    # even though they now run in parallel (call order itself may vary).
+    assert live.translate(text, "auto", "mr-IN") == text
+    assert len(calls) >= 2
     monkeypatch.setattr(live, "_post", lambda *_: {})
     with pytest.raises(client.SarvamUnavailable):
         live.translate("hello", "auto", "hi-IN")
