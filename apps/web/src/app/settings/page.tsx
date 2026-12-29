@@ -3,11 +3,65 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, clearToken, type UserProfile } from "@/lib/api";
-import { LANGUAGES } from "@/lib/format";
+import { api, clearToken, formatApiError, type UserProfile } from "@/lib/api";
+import { LANGUAGES, TTS_VOICES } from "@/lib/format";
 import { requestTour } from "@/lib/tour";
 import { Shell } from "@/components/Shell";
-import { Button, Card, ErrorBanner, Input, Select } from "@/components/ui";
+import { Button, Card, ErrorBanner, Input, LoadingSpinner, Select } from "@/components/ui";
+
+const TIMEZONES = ["Asia/Kolkata", "Asia/Dubai", "Europe/London", "America/New_York", "UTC"];
+
+function SettingsSkeleton() {
+  return (
+    <div aria-hidden="true" className="mt-6 grid items-start gap-5 xl:grid-cols-[1.4fr_1fr]">
+      <div className="study-card space-y-4">
+        <div className="skeleton h-7 w-24 rounded-lg" />
+        {[0, 1].map((i) => (
+          <div key={i}>
+            <div className="skeleton mb-2 h-4 w-24 rounded-full" />
+            <div className="skeleton h-[46px] w-full rounded-xl" />
+          </div>
+        ))}
+        <div className="skeleton h-7 w-44 rounded-lg" />
+        <div className="grid gap-4 sm:grid-cols-2">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i}>
+              <div className="skeleton mb-2 h-4 w-28 rounded-full" />
+              <div className="skeleton h-[46px] w-full rounded-xl" />
+            </div>
+          ))}
+        </div>
+        {[0, 1].map((i) => (
+          <div key={i}>
+            <div className="skeleton mb-2 h-4 w-36 rounded-full" />
+            <div className="skeleton h-[46px] w-full rounded-xl" />
+          </div>
+        ))}
+        <div className="skeleton h-10 w-40 rounded-full" />
+      </div>
+      <div className="space-y-5">
+        <div className="study-card">
+          <div className="skeleton h-7 w-36 rounded-lg" />
+          <div className="skeleton mt-3 h-10 w-32 rounded-full" />
+        </div>
+        <div className="study-card">
+          <div className="skeleton h-6 w-20 rounded-lg" />
+          <div className="mt-4 space-y-2.5">
+            {[100, 90, 80, 85].map((w, i) => (
+              <div key={i} className="skeleton h-3.5 rounded-full" style={{ width: `${w}%` }} />
+            ))}
+          </div>
+        </div>
+        <div className="study-card border-red-200">
+          <div className="skeleton h-6 w-32 rounded-lg" />
+          <div className="skeleton mt-3 h-4 w-full rounded-full" />
+          <div className="skeleton mt-2 h-4 w-3/4 rounded-full" />
+          <div className="skeleton mt-3 h-10 w-36 rounded-full" />
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function SettingsPage() {
   const router = useRouter();
@@ -24,7 +78,7 @@ export default function SettingsPage() {
       setSaved(true);
       setError(null);
     },
-    onError: (e) => setError(e instanceof Error ? e.message : "Could not save"),
+    onError: (e) => setError(formatApiError(e, "Could not save")),
   });
 
   const deleteAccount = useMutation({
@@ -39,7 +93,18 @@ export default function SettingsPage() {
   if (!me.data) {
     return (
       <Shell>
-        <p className="text-sm text-charcoal/60">Loading settings…</p>
+        <h1>Settings</h1>
+        <p className="mt-1 text-sm text-charcoal/70">Language preferences and privacy controls for your workspace.</p>
+        {me.isError ? (
+          <div className="mt-4">
+            <ErrorBanner message="Could not load your settings. Refresh the page to try again." />
+          </div>
+        ) : (
+          <div className="mt-4">
+            <LoadingSpinner label="Loading settings…" />
+            <SettingsSkeleton />
+          </div>
+        )}
       </Shell>
     );
   }
@@ -89,12 +154,23 @@ export default function SettingsPage() {
               ))}
             </Select>
             <Select kind="timezone" label="Timezone" name="timezone" defaultValue={p.timezone}>
-              {["Asia/Kolkata", "Asia/Dubai", "Europe/London", "America/New_York", "UTC"].map((tz) => (
+              {Array.from(new Set([p.timezone, ...TIMEZONES])).map((tz) => (
                 <option key={tz} value={tz}>{tz.replace("/", " / ").replaceAll("_", " ")}</option>
               ))}
             </Select>
           </div>
-          <Input label="Bulbul voice (speaker id, optional)" name="tts_speaker" defaultValue={p.tts_speaker} placeholder="Model default" />
+          <Select
+            label="Reading voice"
+            name="tts_speaker"
+            defaultValue={p.tts_speaker}
+          >
+            {TTS_VOICES.map((voice) => (
+              <option key={voice.value} value={voice.value}>{voice.label}</option>
+            ))}
+            {p.tts_speaker && !TTS_VOICES.some((voice) => voice.value === p.tts_speaker) && (
+              <option value={p.tts_speaker}>Custom voice ({p.tts_speaker})</option>
+            )}
+          </Select>
           <Input label="Daily reading goal (minutes)" name="daily_goal_minutes" type="number" min={5} max={240} defaultValue={p.daily_goal_minutes} />
           {error && <ErrorBanner message={error} />}
           {saved && <p role="status" className="text-sm font-medium text-forest">Preferences saved.</p>}

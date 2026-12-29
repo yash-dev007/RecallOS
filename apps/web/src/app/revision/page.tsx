@@ -6,7 +6,7 @@ import { CalendarClock, CheckCircle2, Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { formatDate, relativeDue } from "@/lib/format";
 import { Shell } from "@/components/Shell";
-import { Badge, Button, Card, EmptyState, ErrorBanner } from "@/components/ui";
+import { Badge, Button, Card, EmptyState, ErrorBanner, LoadingSpinner } from "@/components/ui";
 
 interface StudyIdea {
   name: string;
@@ -52,6 +52,38 @@ interface HistoryItem {
   next_review_at: string;
   source: string;
   created_at: string;
+}
+
+function RevisionSkeleton() {
+  return (
+    <div aria-hidden="true">
+      <div className="mt-7 flex items-center gap-2">
+        <div className="skeleton h-6 w-28 rounded-lg" />
+        <div className="skeleton h-5 w-8 rounded-full" />
+      </div>
+      <div className="review-list mt-3">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="study-card flex flex-wrap items-center justify-between gap-4">
+            <div className="min-w-0 flex-1">
+              <div className="skeleton h-3.5 w-36 max-w-full rounded-full" />
+              <div className="skeleton my-2 h-5 w-2/3 max-w-sm rounded-lg" />
+              <div className="skeleton mt-1 h-3.5 w-48 max-w-full rounded-full" />
+            </div>
+            <div className="skeleton h-10 w-24 rounded-full" />
+          </div>
+        ))}
+      </div>
+      <div className="skeleton mt-8 h-6 w-32 rounded-lg" />
+      <div className="mt-3 divide-y divide-forest/10 rounded-2xl border border-forest/10 bg-white">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="flex items-center justify-between gap-4 px-4 py-3">
+            <div className="skeleton h-4 w-1/2 rounded-full" />
+            <div className="skeleton h-3.5 w-16 rounded-full" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 export default function RevisionPage() {
@@ -207,11 +239,12 @@ export default function RevisionPage() {
             </>
           )}
         </>
-      ) : (
-        <p className="mt-6 flex items-center gap-2 text-sm text-charcoal/60">
-          <Loader2 size={16} className="animate-spin" aria-hidden /> Loading your schedule…
-        </p>
-      )}
+      ) : due.isLoading ? (
+        <div className="mt-6">
+          <LoadingSpinner label="Loading your schedule…" />
+          <RevisionSkeleton />
+        </div>
+      ) : null}
 
       {recent && recent.length > 0 && (
         <>

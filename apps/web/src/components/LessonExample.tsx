@@ -3,8 +3,9 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, AudioLines, BookOpen, CalendarClock, Check, ChevronDown, FileText, Languages, Mic, Play, RotateCcw, Square, X } from "lucide-react";
+import { ArrowRight, AudioLines, BookOpen, CalendarClock, Check, ChevronDown, FileText, Languages, Loader2, Mic, Play, RotateCcw, Square, X } from "lucide-react";
 import { getActiveSectionIndex } from "@/lib/scroll";
+import { fetchSampleSpeech, type SampleSpeech } from "@/lib/api";
 
 const samples = [
   { code: "en", label: "English", text: "Whales breathe air through a blowhole on top of their head. Like us, they have lungs, so they need to come up for air." },
@@ -69,33 +70,72 @@ function LanguageSelect({
   );
 }
 function Narration({ sample }: { sample: typeof samples[number] }) {
-  const current = useRef<SpeechSynthesisUtterance | null>(null);
+  const language = `${sample.code}-IN`;
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioUrlRef = useRef<string | null>(null);
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const speechRef = useRef<Promise<SampleSpeech> | null>(null);
+  const requestRef = useRef(0);
   const [playing, setPlaying] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
 
-  function stop() {
-    if (current.current) {
-      current.current = null;
+  function releaseAudio() {
+    if (audioRef.current) {
+      audioRef.current.onended = audioRef.current.onerror = null;
+      audioRef.current.pause();
+      audioRef.current = null;
+    }
+    if (audioUrlRef.current) {
+      URL.revokeObjectURL(audioUrlRef.current);
+      audioUrlRef.current = null;
+    }
+    if (utteranceRef.current) {
+      utteranceRef.current = null;
       window.speechSynthesis?.cancel();
     }
   }
 
-  useEffect(() => stop, []);
+  function stop() {
+    releaseAudio();
+    setPlaying(false);
+  }
+
+  // Prefetch so the first click can call audio.play() inside the user gesture.
+  useEffect(() => {
+    const request = fetchSampleSpeech(language);
+    speechRef.current = request;
+    request.catch(() => {
+      if (speechRef.current === request) speechRef.current = null;
+    });
+    return () => {
+      requestRef.current++;
+      speechRef.current = null;
+      releaseAudio();
+      request
+        .then(speech => {
+          if (speech.audioUrl) URL.revokeObjectURL(speech.audioUrl);
+        })
+        .catch(() => {});
+    };
+    // releaseAudio only touches refs and the DOM.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [language]);
 
   useEffect(() => {
     if (!playing && !unavailable) return;
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") {
+        requestRef.current++;
         stop();
-        setPlaying(false);
         setUnavailable(false);
       }
     }
     function onPointerDown(e: PointerEvent) {
       const target = e.target as Element | null;
       if (!target?.closest(".player")) {
+        requestRef.current++;
         stop();
-        setPlaying(false);
         setUnavailable(false);
       }
     }
@@ -107,38 +147,79 @@ function Narration({ sample }: { sample: typeof samples[number] }) {
     };
   }, [playing, unavailable]);
 
-  function toggle() {
+  async function toggle() {
+    if (loading) return;
     if (playing || unavailable) {
+      requestRef.current++;
       stop();
-      setPlaying(false);
       setUnavailable(false);
       return;
     }
-    const synth = window.speechSynthesis;
-    const voices = synth?.getVoices();
-    const voice = voices?.find(v => v.lang.split(/[-_]/)[0] === sample.code);
-    if (!synth || (voices?.length && !voice)) {
-      setUnavailable(true);
-      return;
+    const id = ++requestRef.current;
+    setLoading(true);
+    try {
+      const speech = await (speechRef.current ?? fetchSampleSpeech(language));
+      if (requestRef.current !== id) {
+        if (speech.audioUrl) URL.revokeObjectURL(speech.audioUrl);
+        return;
+      }
+      speechRef.current = null;
+      if (speech.mode === "browser_tts_fallback" || !speech.audioUrl) {
+        const synth = window.speechSynthesis;
+        if (!synth) {
+          setUnavailable(true);
+          return;
+        }
+        const line = new SpeechSynthesisUtterance(speech.text || sample.text);
+        utteranceRef.current = line;
+        line.lang = language;
+        const voice = synth.getVoices().find(v => v.lang.split(/[-_]/)[0] === sample.code);
+        if (voice) line.voice = voice;
+        line.onend = line.onerror = (event: SpeechSynthesisEvent) => {
+          if (utteranceRef.current !== line) return;
+          utteranceRef.current = null;
+          setPlaying(false);
+          setUnavailable(event.type === "error");
+        };
+        setPlaying(true);
+        synth.speak(line);
+        return;
+      }
+      const audio = new Audio(speech.audioUrl);
+      audioRef.current = audio;
+      audioUrlRef.current = speech.audioUrl;
+      audio.onended = () => {
+        if (audioRef.current !== audio) return;
+        stop();
+      };
+      audio.onerror = () => {
+        if (audioRef.current !== audio) return;
+        stop();
+        setUnavailable(true);
+      };
+      setPlaying(true);
+      await audio.play();
+    } catch {
+      if (requestRef.current === id) {
+        speechRef.current = null;
+        setPlaying(false);
+        setUnavailable(true);
+      }
+    } finally {
+      if (requestRef.current === id) setLoading(false);
     }
-    const line = new SpeechSynthesisUtterance(sample.text);
-    current.current = line;
-    line.lang = sample.code + "-IN";
-    if (voice) line.voice = voice;
-    line.onend = line.onerror = (event: SpeechSynthesisEvent) => {
-      if (current.current !== line) return;
-      current.current = null;
-      setPlaying(false);
-      setUnavailable(event.type === "error");
-    };
-    setPlaying(true);
-    synth.speak(line);
   }
 
   return (
     <>
-      <button type="button" className="listen" onClick={toggle} aria-label={unavailable ? "Close transcript" : playing ? "Stop narration" : "Play sample lesson"}>
-        {unavailable ? <X size={18} /> : playing ? <Square size={15} fill="currentColor" /> : <Play size={17} fill="currentColor" />}
+      <button type="button" className="listen" onClick={toggle} disabled={loading} aria-busy={loading} aria-label={unavailable ? "Close transcript" : playing ? "Stop narration" : "Play sample lesson"}>
+        {unavailable
+          ? <X size={18} />
+          : loading
+            ? <Loader2 size={18} className="animate-spin" aria-hidden />
+            : playing
+              ? <Square size={15} fill="currentColor" />
+              : <Play size={17} fill="currentColor" />}
       </button>
       <div className="sample-track">
         <span>How whales breathe</span>

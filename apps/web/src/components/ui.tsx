@@ -48,16 +48,17 @@ export function Card({ children, className = "" }: { children: ReactNode; classN
 
 export function Input({
   label,
+  className = "",
   ...props
 }: {
   label?: string;
-} & React.InputHTMLAttributes<HTMLInputElement>) {
+} & React.ComponentPropsWithRef<"input">) {
   return (
     <label className="block">
       {label && <span className="mb-1.5 block text-sm font-medium text-charcoal/80">{label}</span>}
       <input
         {...props}
-        className="w-full rounded-xl border border-charcoal/15 bg-white px-3.5 py-2.5 text-sm transition-colors focus:border-forest focus:outline-none focus:ring-3 focus:ring-forest/12"
+        className={`w-full rounded-xl border border-charcoal/15 bg-white px-3.5 py-2.5 text-sm transition-colors focus:border-forest focus:outline-none focus:ring-3 focus:ring-forest/12 aria-invalid:border-red-400 ${className}`}
       />
     </label>
   );

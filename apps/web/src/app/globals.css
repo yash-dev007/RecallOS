@@ -55,6 +55,60 @@ body {
   }
 }
 
+/* Custom scrollbars everywhere (Firefox + WebKit/Chromium/Safari). */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #b7c6db transparent;
+}
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-color: #b7c6db;
+  background-clip: padding-box;
+  transition: background-color .2s;
+}
+*::-webkit-scrollbar-thumb:hover {
+  border-width: 2px;
+  background-color: #8ea6c6;
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:active {
+  background-color: #6f8db6;
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Shared loading skeleton with a soft shimmer. */
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #e7eef8;
+}
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, #ffffffb8, transparent);
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes skeleton-shimmer {
+  100% { transform: translateX(100%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton::after { animation: none; }
+}
+
 h1, h2 {
   font-family: var(--font-display);
   font-weight: 400;

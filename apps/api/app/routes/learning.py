@@ -18,6 +18,7 @@ from app.db.session import get_db
 from app.models import (
     AiUsageEvent,
     Book,
+    BookChapter,
     Concept,
     ConceptRelationship,
     ConceptSource,
@@ -173,6 +174,10 @@ def create_learning_session(
     db: Session = Depends(get_db),
 ) -> dict:
     book = owned_book(db, user, body.book_id)
+    if body.chapter_id:
+        chapter = db.get(BookChapter, body.chapter_id)
+        if chapter is None or chapter.book_id != book.id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Chapter not found")
     stmt = select(DocumentChunk).where(
         DocumentChunk.book_id == book.id, DocumentChunk.owner_id == user.id
     )
@@ -201,7 +206,10 @@ def create_learning_session(
     except SarvamUnavailable as exc:
         db.add(AiUsageEvent(user_id=user.id, **usage_event("questions", False, started)))
         db.commit()
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY,
+            "Could not generate questions for this material. Try another chapter or retry.",
+        ) from exc
     db.add(AiUsageEvent(user_id=user.id, **usage_event("questions", True, started)))
 
     from app.core.config import get_settings
@@ -290,7 +298,9 @@ def get_learning_session(
     by_id = {q.id: q for q in questions}
     for answer in answers:
         evaluation = dict(answer.evaluation)
-        question = by_id[answer.question_id]
+        question = by_id.get(answer.question_id)
+        if question is None:
+            continue
         if not evaluation.get("evidence") and question.generation_model != "mock":
             _, page, excerpt = recover_excerpt(db, user.id, session.book_id, question)
             if excerpt:
@@ -428,7 +438,10 @@ def submit_answer(
     except SarvamUnavailable as exc:
         db.add(AiUsageEvent(user_id=user.id, **usage_event("evaluation", False, started)))
         db.commit()
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY,
+            "Could not evaluate your answer right now. Your text is kept — please retry.",
+        ) from exc
     db.add(AiUsageEvent(user_id=user.id, **usage_event("evaluation", True, started)))
     eval_dict = evaluation.model_dump()
     if question.rubric.get("evidence"):

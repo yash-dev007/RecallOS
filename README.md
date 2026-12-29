@@ -24,12 +24,14 @@ In the [sample lesson](docs/demo.md), answering **evaporation** earns 100 in moc
 
 | Feature | What you can do |
 |---|---|
-| **Library and reader** | Upload a PDF, paste text or dictate notes. Resume at your saved page, highlight text and ask a question by voice. |
-| **Multilingual tutor** | Ask for explanations, translations and examples in English or any of 10 Indian languages. Listen to a reply. |
+| **Library and reader** | Upload a PDF (up to 100 MB and 1,500 pages), paste text or dictate notes. Resume at your saved page, highlight text and ask a question by voice. |
+| **Multilingual tutor** | Ask for warm, teacher-style explanations, translations and examples in English or any of 10 Indian languages. Listen to a reply in a dedicated, scrollable explanation panel. |
 | **Brain Test** | Type an answer or correct a voice transcript before submitting. Compare feedback with the source passage. |
 | **Daily Revision** | Practise what is due, rate your recall and see when each idea will return. |
 | **Knowledge Graph** | Compare passages across books before accepting a suggested connection. |
 | **Analytics** | Track reading time separately from recall scores and review history. |
+
+Accounts use rate-limited login and registration, bounded inputs, 30-day signed sessions and per-account voice limits. Uploads over 4 MB go directly to object storage (the serverless request-body limit is about 4.5 MB on Vercel), and the library shows the active limits (`/api/v1/upload-limits`).
 
 ## Languages
 
@@ -76,7 +78,7 @@ Check the [active mode](http://127.0.0.1:8000/api/v1/health/live) before a demo.
 | Spoken answers | Editable placeholder | Saaras v4 transcription |
 | Notes and tutor questions | Editable sample draft | [Sarvam Dictate](docs/sarvam-integration.md#dictate-a-note-or-question) |
 | Passage search | Local vectors and keyword matches | [EmbeddingGemma 2](docs/models.md#how-search-works) and keyword matches for new books |
-| Read aloud | Available browser voices | [Bulbul v4 Pro](docs/sarvam-integration.md#read-aloud-with-bulbul-v4-pro) with account access |
+| Read aloud | Available browser voices | [Bulbul v4 Pro](docs/sarvam-integration.md#read-aloud-with-bulbul-v4-pro) with the Aparna voice (`aparna_en_edtech`) and lively teacher prosody |
 | PDF reading | PyMuPDF extracts selectable text and flags sparse pages | Sarvam Vision reads every page, including scans |
 
 For live mode, follow the [server setup guide](docs/sarvam-integration.md#enable-live-mode). **Live uploads send every PDF page to Sarvam.** New PDF and notes books also send passages for search indexing. Existing books keep their local index until you choose **Upgrade book search** in the reader. Review [privacy and deletion](docs/privacy.md) before using sensitive material.

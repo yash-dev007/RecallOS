@@ -32,11 +32,41 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
-  const { profile, signedOut, logout, error } = useSession();
+  const { profile, signedOut, isLoading, logout, error } = useSession();
 
   useEffect(() => {
     if (signedOut) router.replace("/login");
   }, [signedOut, router]);
+
+  if (isLoading) {
+    return (
+      <div className="workspace flex min-h-screen" role="status" aria-busy="true">
+        <span className="sr-only">Loading your workspace…</span>
+        <aside className="study-rail hidden lg:flex">
+          <div className="skeleton h-10 w-40" />
+          <div className="mt-8 grid gap-3">
+            {Array.from({ length: 7 }, (_, i) => <div key={i} className="skeleton h-11 w-full rounded-xl" />)}
+          </div>
+          <div className="mt-auto flex items-center gap-3">
+            <div className="skeleton size-10 rounded-full" />
+            <div className="grid flex-1 gap-2">
+              <div className="skeleton h-3.5 w-28" />
+              <div className="skeleton h-3 w-36" />
+            </div>
+          </div>
+        </aside>
+        <div className="min-w-0 flex-1">
+          <div className="study-main">
+            <div className="skeleton h-9 w-56" />
+            <div className="skeleton mt-3 h-4 w-80 max-w-full" />
+            <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {Array.from({ length: 6 }, (_, i) => <div key={i} className="skeleton h-36 rounded-2xl" />)}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (error) return <button onClick={() => window.location.reload()}>Couldn’t load your account. Try again</button>;
   if (!profile) return null;

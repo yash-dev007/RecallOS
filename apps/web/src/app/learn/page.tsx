@@ -2,12 +2,13 @@
 
 import { Suspense, useCallback, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, CheckCircle2, Loader2, Mic, RotateCcw, Square, Volume2, XCircle } from "lucide-react";
-import { api, speakText, type Book, type Chapter } from "@/lib/api";
+import { api, type Book, type Chapter } from "@/lib/api";
 import { type RecorderState, useRecorder } from "@/hooks/useRecorder";
+import { useSpeechPlayback, type SpeechState } from "@/hooks/useSpeechPlayback";
 import { Shell } from "@/components/Shell";
-import { Badge, Button, Card, EmptyState, ErrorBanner, Select } from "@/components/ui";
+import { Badge, Button, Card, EmptyState, ErrorBanner, LoadingSpinner, Select } from "@/components/ui";
 
 interface Question {
   id: string;
@@ -61,6 +62,7 @@ interface AnswerResult {
   evaluation: Evaluation;
   follow_up_question: Question | null;
   scheduled_revisions: { concept: { name: string }; next_review_at: string; interval_days: number }[];
+  duplicate?: boolean;
 }
 
 function Waveform({ amplitude }: { amplitude: number }) {
@@ -168,7 +170,30 @@ function recorderMessage(state: RecorderState, elapsed: number) {
   return "Tap to record up to 29 seconds, or type a longer answer.";
 }
 
+function ReplayButton({ state, disabled, onClick }: {
+  state: SpeechState;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      disabled={disabled || state === "loading"}
+      onClick={onClick}
+      aria-busy={state === "loading"}
+      className="mt-4 inline-flex items-center gap-2 rounded-lg bg-sage px-3 py-1.5 text-sm font-medium text-forest-deep hover:bg-sage/70 disabled:cursor-wait disabled:opacity-70"
+    >
+      {state === "loading"
+        ? <Loader2 size={15} className="animate-spin" aria-hidden />
+        : state === "playing"
+          ? <Square size={13} fill="currentColor" aria-hidden />
+          : <Volume2 size={15} aria-hidden />}
+      {state === "loading" ? "Preparing audio…" : state === "playing" ? "Stop" : "Replay question"}
+    </button>
+  );
+}
+
 function BrainTest() {
+  const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const initialBook = searchParams.get("bookId") ?? "";
   const initialChapter = searchParams.get("chapterId") ?? "";
@@ -184,7 +209,7 @@ function BrainTest() {
   const [result, setResult] = useState<AnswerResult | null>(null);
   const [doneCount, setDoneCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [speakNote, setSpeakNote] = useState<string | null>(null);
+  const speech = useSpeechPlayback();
   const [parentId, setParentId] = useState<string | null>(null);
 
   const books = useQuery<Book[]>({ queryKey: ["books"], queryFn: () => api.get<Book[]>("/api/v1/books") });
@@ -212,7 +237,7 @@ function BrainTest() {
         method: "POST",
         body: form,
       });
-      if (!res.transcript.trim()) throw new Error("Empty transcript");
+      if (!res.transcript.trim()) throw new Error("No speech detected. Try again or type instead.");
       setTranscript(res.transcript);
       setTranscriptMode("voice");
     },
@@ -233,7 +258,7 @@ function BrainTest() {
     setDoneCount(done.size);
     setTranscript("");
     setResult(null);
-    setSpeakNote(null);
+    speech.reset();
     setError(null);
   }
 
@@ -250,7 +275,10 @@ function BrainTest() {
         chapter_id: chapterId || undefined,
         question_count: 5,
       }),
-    onSuccess: openTest,
+    onSuccess: (started) => {
+      openTest(started);
+      queryClient.invalidateQueries({ queryKey: ["test-history"] });
+    },
     onError: (e) => setError(e instanceof Error ? e.message : "Could not start the Brain Test"),
   });
 
@@ -267,14 +295,20 @@ function BrainTest() {
     onSuccess: (res) => {
       setError(null);
       setResult(res);
-      if (current) setAnswers(saved => [...saved, {
-        question_id: current.id, text: transcript, evaluation: res.evaluation,
-      }]);
+      if (current && !res.duplicate) {
+        setAnswers(saved => [
+          ...saved.filter(a => a.question_id !== current.id),
+          { question_id: current.id, text: transcript, evaluation: res.evaluation },
+        ]);
+      }
       if (res.follow_up_question) {
         const follow = res.follow_up_question;
-        setQueue(q => [follow, ...q]);
-        setSession(s => s && ({ ...s, questions: [...s.questions, follow] }));
+        setQueue(q => (q.some(item => item.id === follow.id) ? q : [follow, ...q]));
+        setSession(s => (s && !s.questions.some(q => q.id === follow.id)
+          ? { ...s, questions: [...s.questions, follow] }
+          : s));
       }
+      queryClient.invalidateQueries({ queryKey: ["test-history"] });
     },
     onError: (e) => setError(e instanceof Error ? e.message : "Evaluation failed — your text is kept, please retry"),
   });
@@ -282,7 +316,7 @@ function BrainTest() {
   function nextQuestion() {
     setResult(null);
     setTranscript("");
-    setSpeakNote(null);
+    speech.reset();
     recorder.reset();
     setParentId(result?.follow_up_question ? current?.id ?? null : null);
     setDoneCount((c) => c + 1);
@@ -291,14 +325,12 @@ function BrainTest() {
     setCurrent(head ?? null);
   }
 
-  async function replay() {
+  function replay() {
     if (!current) return;
-    try {
-      const how = await speakText(current.prompt, "en-IN");
-      setSpeakNote(how === "browser_tts_fallback" ? "Browser voice (mock mode)." : "Bulbul audio.");
-    } catch {
-      setSpeakNote("Audio unavailable right now.");
-    }
+    void speech.play(current.prompt, "en-IN", {
+      bulbul: "Bulbul audio.",
+      browser: "Browser voice (mock mode).",
+    });
   }
 
   const recording = recorder.state === "recording";
@@ -339,7 +371,21 @@ function BrainTest() {
         <div className="mt-7 grid gap-6 lg:grid-cols-[1.35fr_1fr]">
         <Card className="space-y-5">
           <h2>Choose your material</h2>
-          {books.isLoading ? <p role="status">Loading books…</p> : books.isError ? (
+          {books.isLoading ? (
+            <div>
+              <LoadingSpinner label="Loading books…" />
+              <div aria-hidden="true" className="mt-4 space-y-5">
+                {[0, 1].map((i) => (
+                  <div key={i}>
+                    <div className="skeleton mb-2 h-4 w-20 rounded-full" />
+                    <div className="skeleton h-[46px] w-full rounded-xl" />
+                  </div>
+                ))}
+                <div className="skeleton h-4 w-4/5 rounded-full" />
+                <div className="skeleton h-11 w-full rounded-full" />
+              </div>
+            </div>
+          ) : books.isError ? (
             <ErrorBanner message="Could not load your library. Try refreshing the page." />
           ) : readyBooks.length === 0 ? (
             <EmptyState title="No readable books yet">
@@ -402,7 +448,15 @@ function BrainTest() {
             </Badge>
             <button
               disabled={recording || transcribing || submit.isPending}
-              onClick={() => { setSession(null); setCurrent(null); setResult(null); recorder.reset(); }}
+              onClick={() => {
+                setSession(null);
+                setCurrent(null);
+                setResult(null);
+                setQueue([]);
+                recorder.reset();
+                speech.reset();
+                queryClient.invalidateQueries({ queryKey: ["test-history"] });
+              }}
               className="text-sm font-medium text-charcoal/60 hover:text-charcoal"
             >
               Save & exit
@@ -416,10 +470,8 @@ function BrainTest() {
               {current.source_references.length ? ` · source p.${current.source_references[0]}` : ""}
             </p>
             <h2 className="mx-auto mt-3 max-w-xl text-xl font-semibold leading-relaxed">{current.prompt}</h2>
-            <button disabled={recording || transcribing} onClick={replay} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-sage px-3 py-1.5 text-sm font-medium text-forest-deep hover:bg-sage/70">
-              <Volume2 size={15} aria-hidden /> Replay question
-            </button>
-            {speakNote && <p className="mt-2 text-xs text-charcoal/60">{speakNote}</p>}
+            <ReplayButton state={speech.state} disabled={recording || transcribing} onClick={replay} />
+            {speech.note && <p className="mt-2 text-xs text-charcoal/60">{speech.note}</p>}
 
             {!result && <>
             <div className="record-panel mt-6 rounded-2xl px-4 py-5">
@@ -528,9 +580,44 @@ function BrainTest() {
   );
 }
 
+function BrainTestPageSkeleton() {
+  return (
+    <>
+      <h1>Brain <em>Test</em></h1>
+      <p className="mt-2 max-w-2xl text-charcoal/70">
+        Close the book and explain what you remember. Answer by voice or text.
+      </p>
+      <div className="mt-4">
+        <LoadingSpinner label="Loading Brain Test…" />
+      </div>
+      <div aria-hidden="true" className="mt-7 grid gap-6 lg:grid-cols-[1.35fr_1fr]">
+        <div className="study-card space-y-5">
+          <div className="skeleton h-7 w-48 rounded-lg" />
+          {[0, 1].map((i) => (
+            <div key={i}>
+              <div className="skeleton mb-2 h-4 w-20 rounded-full" />
+              <div className="skeleton h-[46px] w-full rounded-xl" />
+            </div>
+          ))}
+          <div className="skeleton h-4 w-4/5 rounded-full" />
+          <div className="skeleton h-11 w-full rounded-full" />
+        </div>
+        <div className="study-instructions rounded-2xl p-6">
+          <div className="skeleton h-7 w-40 rounded-lg" />
+          <div className="mt-5 space-y-3">
+            {[100, 90, 85].map((w, i) => (
+              <div key={i} className="skeleton h-4 rounded-full" style={{ width: `${w}%` }} />
+            ))}
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
 export default function LearnPage() {
   return (
-    <Suspense fallback={<Shell><p className="text-sm text-charcoal/60">Loading Brain Test…</p></Shell>}>
+    <Suspense fallback={<Shell><BrainTestPageSkeleton /></Shell>}>
       <BrainTest />
     </Suspense>
   );

@@ -36,7 +36,11 @@ Use orange sparingly. Keep information visible without relying on color alone. P
 
 **FAQ and closing.** Use native expandable questions with a clear open state. End the page at the ocean illustration with registration and a way back to the sample question. Keep the smooth transitions between paper, mist and sky.
 
-**Account screens.** Login and registration share [AuthForm](../apps/web/src/components/AuthForm.tsx) and [auth.css](../apps/web/src/components/auth.css). At desktop widths, use a full-height illustrated left panel and a form up to 440px wide. At 880px and below, prioritize the form and use the ocean at the bottom. Keep registration name optional, password visibility reversible and errors close to submit. Keep the login link on registration.
+**Account screens.** Login and registration share [AuthForm](../apps/web/src/components/AuthForm.tsx) and [auth.css](../apps/web/src/components/auth.css). At desktop widths, use the full-height lighthouse panel and a form up to 440px wide; at 880px and below, prioritize the form and use the horizon at the bottom. Keep registration name optional, password visibility reversible, errors close to their field/submit, a password strength meter on registration, and the login link on registration. While the session is being verified, show an auth-shaped skeleton (never a blank screen or bare spinner). Protected workspace pages show a sidebar/card skeleton via [Shell](../apps/web/src/components/Shell.tsx).
+
+**Explanation panel.** Render tutor output in a dedicated card below the reader page text rather than inside the narrow sidebar. Include a generated status line, Listen/Stop button, close control, 72ch scrollable body with the custom scrollbar, and sources/model footer. Use a matching skeleton while generating.
+
+**Scrollbars and icons.** All scroll areas use the global thin rounded blue-gray scrollbar in [globals.css](../apps/web/src/app/globals.css) (WebKit + Firefox). Do not use the sparkle/star icon; use text labels and the functional icon set instead.
 
 **Motion.** Use short transitions for controls. Respect reduced motion and let the user interrupt a scroll. Keep landing-specific scroll effects in [LandingScroll](../apps/web/src/components/LandingScroll.tsx). Preserve native scrolling in study and account screens.
 

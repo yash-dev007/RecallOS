@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { formatApiError } from "@/lib/api";
 
 export type RecorderState =
   | "idle"
@@ -32,6 +33,13 @@ export function useRecorder(onTranscribed: (transcript: string, blob: Blob) => P
     if (recorderRef.current) {
       recorderRef.current.onstop = null;
       recorderRef.current.ondataavailable = null;
+      if (recorderRef.current.state !== "inactive") {
+        try {
+          recorderRef.current.stop();
+        } catch {
+          /* recorder already stopping */
+        }
+      }
     }
     void contextRef.current?.close();
     contextRef.current = null;
@@ -45,6 +53,7 @@ export function useRecorder(onTranscribed: (transcript: string, blob: Blob) => P
   useEffect(() => cleanup, [cleanup]);
 
   const start = useCallback(async () => {
+    if (recorderRef.current || streamRef.current) return;
     setError(null);
     setState("requesting");
     setElapsed(0);
@@ -94,9 +103,9 @@ export function useRecorder(onTranscribed: (transcript: string, blob: Blob) => P
         try {
           await onTranscribed("", blob);
           setState("reviewing");
-        } catch {
+        } catch (err) {
           setState("failed");
-          setError("Could not transcribe your recording. Try again or type instead.");
+          setError(formatApiError(err, "Could not transcribe your recording. Try again or type instead."));
         }
       };
       recorder.start(250);

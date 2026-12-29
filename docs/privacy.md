@@ -19,9 +19,13 @@ Uploading a document sends it to the RecallOS server. With the default local set
 
 ## Who can see my work?
 
-The app stores a salted password hash for local accounts. On sign-in, the server issues a signed token. The browser keeps it in local storage. The default lifetime is 30 days (`JWT_TTL_MINUTES=43200`). Keep it private. The API checks the token and resource ownership. For example, a request for another reader’s book returns 404.
+The app stores a salted PBKDF2 password hash for local accounts. On sign-in, the server issues a signed token. The browser keeps it in local storage. The default lifetime is 30 days (`JWT_TTL_MINUTES=43200`). Keep it private. The API checks the token and resource ownership. For example, a request for another reader’s book returns 404.
+
+Login and registration are rate-limited (failed logins per IP+email and per IP), emails are normalized and passwords are capped at 128 characters. Login timing is equalized for unknown emails. Supabase tokens are accepted only with an authenticated role; the public anon key is rejected. Auth responses are marked `Cache-Control: no-store`, and production requires a 32+ character `JWT_SECRET`.
 
 A successful logout revokes the current token and clears local access across tabs. Other signed-in sessions remain active. If the API is unreachable, local sign-out alone cannot revoke the server token.
+
+Voice synthesis and dictation are rate-limited per account. Uploads over 4 MB go directly to object storage via a short-lived presigned URL; the server downloads and re-validates the PDF before processing and removes rejected objects.
 
 ## What deletion changes
 

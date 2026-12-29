@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from datetime import UTC
 from pathlib import Path
@@ -17,6 +18,7 @@ from fastapi import (
     status,
 )
 from sqlalchemy import Select, case, delete, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -59,6 +61,21 @@ from app.services.serializers import book_out, chapter_out
 
 router = APIRouter(tags=["library"])
 
+# Serverless hosts (Vercel) reject multipart bodies above ~4.5 MB, so the web
+# client sends larger PDFs straight to object storage via a presigned URL.
+DIRECT_UPLOAD_THRESHOLD_MB = 4
+
+
+@router.get("/upload-limits")
+def upload_limits() -> dict:
+    settings = get_settings()
+    return {
+        "max_upload_mb": settings.max_upload_mb,
+        "max_pdf_pages": settings.max_pdf_pages,
+        "direct_upload_threshold_mb": DIRECT_UPLOAD_THRESHOLD_MB,
+        "direct_upload_enabled": object_storage.enabled(),
+    }
+
 
 def owned_book(db: Session, user: Profile, book_id: str) -> Book:
     book = db.get(Book, book_id)
@@ -94,24 +111,33 @@ def create_book(
     user: Profile = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
+    title = body.title.strip() or "Untitled"
+    manual_hash = "manual-" + hashlib.sha256(title.casefold().encode()).hexdigest()
     book = Book(
         owner_id=user.id,
-        title=body.title,
+        title=title,
         author=body.author,
         category=body.category,
         language=body.language,
-        content_hash="manual-" + body.title.lower().replace(" ", "-"),
+        content_hash=manual_hash,
     )
+    duplicate = db.scalar(
+        select(Book.id).where(Book.owner_id == user.id, Book.content_hash == manual_hash)
+    )
+    if duplicate:
+        raise HTTPException(
+            409, "A notes book with this title already exists. Choose another title."
+        )
     if body.text is not None:
-        if db.scalar(
-            select(Book.id).where(Book.owner_id == user.id, Book.content_hash == book.content_hash)
-        ):
-            raise HTTPException(
-                409, "A notes book with this title already exists. Choose another title."
-            )
         _add_page(db, book, body.text, 1)
     db.add(book)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            409, "A notes book with this title already exists. Choose another title."
+        ) from None
     db.refresh(book)
     return book_out(book)
 
@@ -127,7 +153,10 @@ async def upload_book(
     settings = get_settings()
     data = await file.read(settings.max_upload_mb * 1024 * 1024 + 1)
     if len(data) > settings.max_upload_mb * 1024 * 1024:
-        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "File exceeds size limit")
+        raise HTTPException(
+            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            f"File exceeds the {settings.max_upload_mb} MB upload limit",
+        )
     if not data.startswith(b"%PDF-"):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Only PDF files are accepted")
     digest = content_hash(data)
@@ -148,7 +177,12 @@ async def upload_book(
         status="uploaded",
     )
     db.add(book)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        stored.unlink(missing_ok=True)
+        raise HTTPException(status.HTTP_409_CONFLICT, "This PDF is already in your library") from None
     db.refresh(book)
     _enqueue(db, book, background)
     return book_out(book)
@@ -197,7 +231,8 @@ def complete_upload(
         )
     except object_storage.StorageTooLarge as exc:
         raise HTTPException(
-            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "File exceeds size limit"
+            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            f"File exceeds the {settings.max_upload_mb} MB upload limit",
         ) from exc
     except object_storage.StorageObjectMissing as exc:
         raise HTTPException(
@@ -230,7 +265,13 @@ def complete_upload(
         status="uploaded",
     )
     db.add(book)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        local.unlink(missing_ok=True)
+        object_storage.delete(body.key)
+        raise HTTPException(status.HTTP_409_CONFLICT, "This PDF is already in your library") from None
     db.refresh(book)
     local.replace(settings.storage_dir / f"{book.id}.pdf")
     _enqueue(db, book, background)
@@ -558,9 +599,11 @@ def create_annotation(
     user: Profile = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    owned_book(db, user, body.book_id)
+    book = owned_book(db, user, body.book_id)
     if body.kind not in {"bookmark", "highlight", "note"}:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "kind must be bookmark, highlight or note")
+    if book.page_count and body.page > book.page_count:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Page outside this book")
     ann = Annotation(
         user_id=user.id,
         book_id=body.book_id,

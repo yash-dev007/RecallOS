@@ -40,7 +40,7 @@ export function useReadingSession(bookId: string, ready: boolean) {
 
     async function flush(start = false) {
       tick();
-      if (starting || (!start && pendingPage === undefined && elapsed <= saved)) return;
+      if (starting || (!start && !closed && pendingPage === undefined && elapsed <= saved)) return;
       try {
         if (!sessionId) {
           starting = true;
@@ -97,7 +97,7 @@ export function useReadingSession(bookId: string, ready: boolean) {
       window.removeEventListener("blur", pause);
       window.removeEventListener("pagehide", pause);
       document.removeEventListener("visibilitychange", visibility);
-      if (sessionId || starting || turns) void flush();
+      if (sessionId || starting || turns || elapsed > 0) void flush();
     };
   }, [bookId, ready]);
 

@@ -3,12 +3,88 @@
 import { useSession } from "@/hooks/useSession";
 import Link from "next/link";
 import Image from "next/image";
-import { ArrowRight, LayoutDashboard, LogOut, Plus } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowRight, ChevronDown, LayoutDashboard, LogOut, Plus, Settings } from "lucide-react";
 import { LessonExample } from "@/components/LessonExample";
 import { LandingNav, LandingScroll } from "@/components/LandingScroll";
 import { Brand } from "@/components/Brand";
 import { FeedbackBanner } from "@/components/ui";
+import type { UserProfile } from "@/lib/api";
 import "./landing.css";
+
+function initialsFor(name: string, email: string): string {
+  const source = name.trim() || email;
+  const parts = source.split(/[\s@._-]+/).filter(Boolean);
+  return (parts.slice(0, 2).map(part => part[0]).join("") || "R").toUpperCase();
+}
+
+function LandingAccount({ profile, onLogout }: { profile: UserProfile; onLogout: () => void }) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const name = profile.display_name?.trim() || profile.email;
+  const initials = initialsFor(profile.display_name ?? "", profile.email);
+
+  useEffect(() => {
+    if (!open) return;
+    function onPointerDown(event: PointerEvent) {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <div className="landing-account" ref={rootRef}>
+      <button
+        ref={triggerRef}
+        type="button"
+        className="account-trigger"
+        aria-haspopup="true"
+        aria-expanded={open}
+        aria-controls="landing-account-menu"
+        onClick={() => setOpen(value => !value)}
+      >
+        <span className="account-avatar" aria-hidden>{initials}</span>
+        <span className="account-name">
+          <span className="account-fullname">{name}</span>
+          <span className="account-email">{profile.email}</span>
+        </span>
+        <ChevronDown size={16} aria-hidden className="account-chevron" />
+      </button>
+      {open && (
+        <div id="landing-account-menu" className="account-menu" aria-label="Account menu">
+          <div className="account-menu-head">
+            <span className="account-avatar" aria-hidden>{initials}</span>
+            <div>
+              <strong>{name}</strong>
+              <span>{profile.email}</span>
+            </div>
+          </div>
+          <Link href="/dashboard" onClick={() => setOpen(false)}>
+            <LayoutDashboard size={17} aria-hidden /> Open dashboard
+          </Link>
+          <Link href="/settings" onClick={() => setOpen(false)}>
+            <Settings size={17} aria-hidden /> Settings
+          </Link>
+          <button type="button" onClick={() => { setOpen(false); onLogout(); }}>
+            <LogOut size={17} aria-hidden /> Log out
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 const questions = [
   ["What can I read in RecallOS?", "Upload a text-based PDF or paste a chapter, article or set of notes. Save highlights and bookmarks as you read. If a scan has no selectable text, paste the passage to get started."],
@@ -21,7 +97,6 @@ const questions = [
 
 export default function LandingPage() {
   const { profile, logout, logoutNotice, clearLogoutNotice } = useSession();
-  const name = profile?.display_name || profile?.email;
   const start = profile ? "/dashboard" : "/register";
   return (
     <LandingScroll>
@@ -31,16 +106,7 @@ export default function LandingPage() {
           <a href="#top" className="wordmark" aria-label="RecallOS home"><Brand /></a>
           <LandingNav />
           {profile ? (
-            <div className="landing-account">
-              <span className="truncate" title={name}>{name}</span>
-              <Link href={start} className="join rounded-full px-4 py-3 text-white" aria-label="Open dashboard" title="Open dashboard">
-                <LayoutDashboard size={18} aria-hidden />
-                <span>Open dashboard</span>
-              </Link>
-              <button type="button" onClick={logout} title="Log out" aria-label="Log out" className="flex items-center gap-2 p-2 hover:text-forest">
-                <LogOut size={17} aria-hidden /><span className="hidden xl:inline">Log out</span>
-              </button>
-            </div>
+            <LandingAccount profile={profile} onLogout={logout} />
           ) : (
             <Link href="/register" className="join inline-flex items-center justify-self-end gap-3 rounded-full px-4 py-3 text-sm font-semibold text-white lg:px-5 lg:text-[15px]">
               Get started <ArrowRight className="hidden lg:block" size={16} aria-hidden />

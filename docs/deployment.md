@@ -36,9 +36,10 @@ Development writes its assets to `.next-dev`. Production builds and `npm run sta
 |---|---|
 | `DATABASE_URL` | Defaults to `sqlite:///./recallos.db`. For PostgreSQL (e.g. Neon) use its connection string; a `postgres://` URL is auto-upgraded to the `postgresql+psycopg://` driver, which is a core dependency. |
 | `STORAGE_DIR` | PDF directory, default `./data/books` relative to the server’s working directory (`/tmp/recallos-books` on Vercel, where only `/tmp` is writable and is ephemeral) |
-| `MAX_UPLOAD_MB`, `MAX_PDF_PAGES` | Defaults of 100 and 1,500 |
+| `MAX_UPLOAD_MB`, `MAX_PDF_PAGES` | Defaults of 100 and 1,500. Exposed publicly by `GET /api/v1/upload-limits` and shown in the Library upload section. Files over 4 MB use presigned direct uploads because serverless hosts (Vercel) reject request bodies over ~4.5 MB. |
 | `AI_PROVIDER_MODE`, `SARVAM_*` | [Local simulations or live calls](sarvam-integration.md) |
 | `JWT_SECRET`, `JWT_TTL_MINUTES` | Server signing key and session lifetime, default 43,200 minutes |
+| `TRUSTED_PROXY_HOPS` | Number of reverse proxies in front of the API that append to `X-Forwarded-For` (default 1; auth throttling reads the rightmost entries only). Set 0 if clients can reach the API directly so the header is ignored entirely. |
 | `WEB_URL` | Exact browser origin allowed by CORS, default `http://localhost:3000`. Use the deployed web origin in production. Development also permits localhost and 127.0.0.1 on port 3000. |
 | `API_URL` | FastAPI origin reachable from Next.js, default `http://127.0.0.1:8000`. Next forwards same-origin `/api/v1/*` requests there. The launcher supplies its selected backend port and Compose builds with `http://api:8000`. On Vercel this variable is injected by the `web`→`api` service binding — do not set it manually. |
 | `NEXT_PUBLIC_API_URL` | Leave empty for same-origin access, including phones. For a separate public API, supply its HTTPS origin and allow the site via `WEB_URL`. Loopback addresses in this browser override point to the visitor's own device. |
@@ -88,9 +89,9 @@ SQLite will not survive serverless cold starts and `/tmp` is the only writable p
 | `JWT_SECRET` | A long random string (not the dev default) |
 | `WEB_URL` | `https://<project>.vercel.app` |
 | `AI_PROVIDER_MODE` | `live` with `SARVAM_API_KEY` for real AI, or `mock` for a free demo (leave `APP_ENV` unset/`development` for mock — production refuses it) |
-| `SARVAM_TTS_DEFAULT_SPEAKER` | Read-aloud voice for live Bulbul TTS, e.g. `shubh_en_narration_gentle`. Optional: when unset the API falls back to that same speaker for `bulbul:v4-pro`; only used in live mode |
+| `SARVAM_TTS_DEFAULT_SPEAKER` | Read-aloud voice for live Bulbul TTS, e.g. `aparna_en_edtech`. Optional: when unset the API falls back to `aparna_en_edtech` for `bulbul:v4-pro`; only used in live mode |
 
-Leave `NEXT_PUBLIC_API_URL` empty/unset so the browser calls same-origin `/api/v1/*`, which the top-level rewrite routes to the `api` service. Verify `https://<project>.vercel.app/api/v1/health/live` before testing registration. Free-tier limits to expect: request bodies up to 4.5 MB (large PDFs need direct-to-storage uploads), function timeouts for PDF processing so keep uploads small in the demo, and no long-running worker — the API's `BackgroundTasks` path handles processing.
+Leave `NEXT_PUBLIC_API_URL` empty/unset so the browser calls same-origin `/api/v1/*`, which the top-level rewrite routes to the `api` service. Verify `https://<project>.vercel.app/api/v1/health/live` before testing registration. Free-tier limits to expect: request bodies up to 4.5 MB (the app sends PDFs over 4 MB straight to object storage via presigned URLs, and shows the active limit from `/api/v1/upload-limits`), function timeouts for PDF processing so keep uploads small in the demo, and no long-running worker - the API's `BackgroundTasks` path handles processing. Auth rate limits are in-process per warm instance; for strict multi-instance quotas use a shared store. Production requires `JWT_SECRET` of at least 32 characters and `WEB_URL` set to the exact site origin.
 
 The same `apps/api` `Dockerfile` still deploys unchanged to Render/Railway/Fly with persistent `DATABASE_URL`/`STORAGE_DIR` when you outgrow the free tier.
 

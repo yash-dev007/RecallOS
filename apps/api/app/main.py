@@ -32,10 +32,22 @@ app.add_middleware(
     allow_origins=settings.cors_origins,
     # Vercel preview deployments (auth is a Bearer header, not cookies).
     allow_origin_regex=r"https://[a-z0-9-]+\.vercel\.app",
-    allow_credentials=True,
+    # Bearer auth does not rely on ambient cookies, so never allow credentialed CORS.
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    path = request.url.path
+    if path.startswith((f"{API}/auth/", f"{API}/me/")) or path == f"{API}/me":
+        response.headers.setdefault("Cache-Control", "no-store")
+    return response
 
 API = "/api/v1"
 app.include_router(auth.router, prefix=API)

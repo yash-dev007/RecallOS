@@ -5,8 +5,8 @@
 | Local check | Observed result |
 |---|---|
 | Fresh temporary copy, cached dependencies and alternate ports | The launcher served the homepage and the API reported a working database in mock AI mode. |
-| Backend | 60 tests passed, including concurrent registration and rollback after a failed preferences insert. Two existing deprecation warnings concern the Starlette test client and an HTTP 422 constant. |
-| Frontend | 28 tests passed for API requests, error messages, account payloads, first-time setup, scrolling, language and date formatting. Lint, TypeScript and the production build also passed. |
+| Backend | 78 tests passed, including concurrent registration/upload handling, auth rate limits and JWT claim checks, dictation/TTS throttling and caching, upload-limits, tutor bounds and rollback after a failed preferences insert. Two existing deprecation warnings concern the Starlette test client and an HTTP 422 constant. |
+| Frontend | 32 tests passed for API requests, error messages, account payloads and password strength, first-time setup, scrolling, language and date formatting. Lint, TypeScript and the production build also passed. |
 | [API exercise](api.md#try-one-answer) | The missing word scored 100. Retrying the submission left one review, due in one day. |
 | [Demo](demo.md) and [review example](memory.md) | The first question matched page 1, the two books produced a graph suggestion and the review gaps were 1, 6, 16 and 1 days. A low-confidence answer left the schedule alone. |
 | Docker Compose | Configuration validated with the PostgreSQL profile. Containers were not started. |
@@ -63,7 +63,7 @@ uv run --no-sync ruff check app tests
 uv run --no-sync pytest
 ```
 
-[Backend fixtures](../apps/api/tests/conftest.py) select temporary SQLite and file storage with mock AI. The [workflow tests](../apps/api/tests/test_r1_flow.py) exercise uploaded PDFs, ownership, answer retries, evidence, graph links, page updates and account behavior. [Scheduling tests](../apps/api/tests/test_sm2.py) check score thresholds, intervals, lapses and the minimum multiplier. [Session tests](../apps/api/tests/test_session.py) cover the default lifetime.
+[Backend fixtures](../apps/api/tests/conftest.py) select temporary SQLite and file storage with mock AI. The [workflow tests](../apps/api/tests/test_r1_flow.py) exercise uploaded PDFs, ownership, answer retries, evidence, graph links, page updates and account behavior. [Auth security tests](../apps/api/tests/test_auth_security.py) cover throttling, normalization, password bounds, token alg/role validation, revocation and no-store headers. [Audit regression tests](../apps/api/tests/test_audit_fixes.py) cover manual-book duplicates, chapter ownership, ask validation, annotation page bounds and upload limits. [Scheduling tests](../apps/api/tests/test_sm2.py) check score thresholds, intervals, lapses and the minimum multiplier. [Session tests](../apps/api/tests/test_session.py) cover the default lifetime.
 
 Stop the web development server before reinstalling packages or building. From `apps/web`, run the frontend checks.
 

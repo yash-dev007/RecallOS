@@ -24,10 +24,10 @@ flowchart TD
 | Address | What to try |
 |---|---|
 | `/` | Try the illustrated sample lesson before registering. It is separate from saved study records. |
-| `/register`, `/login` | Create an account or sign in using the shared account form. |
-| `/onboarding` | Choose separate languages for the book, explanations and spoken answers. |
-| `/dashboard` | Resume reading, check today’s goal and see what needs attention. |
-| `/library` | Search titles or authors, upload a PDF, type or dictate at least 40 characters or delete a book. |
+| `/register`, `/login` | Create an account or sign in using the shared account form (lighthouse split layout, inline validation, password strength meter, show/hide password, Caps Lock hint and a matching skeleton while the session is checked). |
+| `/onboarding` | Choose separate languages for the book, explanations and spoken answers, plus a curated Aparna reading voice and daily goal. |
+| `/dashboard` | Resume reading, check today’s goal and see what needs attention. A workspace skeleton shows while the session loads. |
+| `/library` | Search titles or authors, upload a PDF (limits shown in the header: 100 MB / 1,500 pages, files over 4 MB go directly to storage), type or dictate at least 40 characters, or delete a book. |
 | `/reader/[bookId]` | Move by page or chapter, select text, consult the tutor, listen, bookmark, highlight or save notes. The ID identifies the open book. |
 | `/learn` | Start a Brain Test, submit an answer, inspect feedback or resume from Recent tests. |
 | `/revision` | Separate due items from future reviews. Recall the answer before checking it and rating yourself. |
@@ -47,9 +47,13 @@ The reader uses the saved explanation language unless you change it on the page.
 |---|---|
 | Book language | **PDF language** starts with your saved choice. You can override it for uploads without changing the language of pasted notes or your profile. Mayura detects the source language when translating. |
 | Answer language | Brain Test uploads a recording without a language parameter. Live transcription relies on automatic detection. |
-| Bulbul speaker | The web player sends text and language only. The server selects the [Bulbul v4 Pro voice](sarvam-integration.md#read-aloud-with-bulbul-v4-pro). Changing the saved speaker in Settings does not change playback. |
+| Bulbul speaker | The web player sends text and language only. The server selects the [Bulbul v4 Pro voice](sarvam-integration.md#read-aloud-with-bulbul-v4-pro) from the saved `tts_speaker` preference, falling back to `aparna_en_edtech` (Aparna). Settings and onboarding offer the same curated Aparna personas and preserve custom values. |
 
-The reader requests speech in the reply language. Brain Test requests English playback for question prompts. In the reader, [dictation](sarvam-integration.md#dictate-a-note-or-question) appends to the current note or opens **Ask** with the new question. Saving and sending remain separate actions.
+The reader requests speech in the reply language. Brain Test requests English playback for question prompts. Listen/Replay buttons show a spinner while audio is generated, prevent duplicate requests, and switch to Stop during playback. In the reader, [dictation](sarvam-integration.md#dictate-a-note-or-question) shows a spinner and recording waveform, presents an editable draft, and appends to the current note or opens **Ask** with the new question. Saving and sending remain separate actions.
+
+## Explanation panel
+
+Tutor output is not squeezed into the narrow tutor sidebar. It opens in a dedicated card below the page text with its own header (mode + language), Listen/Stop control, close button, generated status message, scrollable body (72ch width, custom scrollbar) and footer with sources/model. A matching skeleton appears while the tutor is thinking, and the card scrolls into view when a new explanation arrives. Reader pages show an error banner instead of “No text on this page” if the page request fails.
 
 ## What survives a refresh?
 

@@ -45,7 +45,10 @@ def test_configured_web_origin_is_allowed_and_unknown_origins_are_blocked(monkey
     # A later client must rebuild middleware after the monkeypatch restores its options.
     main.app.middleware_stack = None
     production = replace(
-        settings, app_env="production", ai_provider_mode="live", jwt_secret="test-private-key"
+        settings,
+        app_env="production",
+        ai_provider_mode="live",
+        jwt_secret="test-private-key-with-thirty-two-chars",
     )
     assert production.cors_origins == ["https://study.example.com"]
 

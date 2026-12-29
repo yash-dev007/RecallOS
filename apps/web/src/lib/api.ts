@@ -163,8 +163,32 @@ export interface Chapter {
   end_page: number;
 }
 
-export function speakWithBrowser(text: string, language: string): void {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+let activeAudio: HTMLAudioElement | null = null;
+let activeAudioUrl: string | null = null;
+let activeUtterance: SpeechSynthesisUtterance | null = null;
+
+export function stopSpeech(): void {
+  if (activeAudio) {
+    activeAudio.onended = null;
+    activeAudio.onerror = null;
+    activeAudio.pause();
+    activeAudio = null;
+  }
+  if (activeAudioUrl) {
+    URL.revokeObjectURL(activeAudioUrl);
+    activeAudioUrl = null;
+  }
+  if (activeUtterance) {
+    activeUtterance = null;
+    window.speechSynthesis?.cancel();
+  }
+}
+
+export function speakWithBrowser(text: string, language: string, onEnded?: () => void): void {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+    setTimeout(() => onEnded?.(), 0);
+    return;
+  }
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = isSupportedLanguage(language) ? language : "en-IN";
@@ -172,10 +196,47 @@ export function speakWithBrowser(text: string, language: string): void {
     .getVoices()
     .find((v) => v.lang.toLowerCase().startsWith(utterance.lang.slice(0, 2)));
   if (voice) utterance.voice = voice;
+  activeUtterance = utterance;
+  const finish = () => {
+    if (activeUtterance !== utterance) return;
+    activeUtterance = null;
+    onEnded?.();
+  };
+  utterance.onend = finish;
+  utterance.onerror = finish;
   window.speechSynthesis.speak(utterance);
 }
 
-export async function speakText(text: string, language: string): Promise<string> {
+export interface SampleSpeech {
+  mode: string;
+  text: string;
+  language: string;
+  audioUrl?: string;
+}
+
+// Public landing-page sample. The server synthesizes fixed text with Bulbul and
+// caches it; in mock mode it returns JSON for the browser speechSynthesis fallback.
+export async function fetchSampleSpeech(language: string): Promise<SampleSpeech> {
+  const res = await fetch(`${API_BASE}/api/v1/voice/sample`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ language }),
+  });
+  if (!res.ok) throw new ApiError(res.status, "Speech generation failed");
+  if ((res.headers.get("content-type") ?? "").includes("application/json")) {
+    const data = (await res.json()) as { mode: string; text: string; language: string };
+    return { mode: data.mode, text: data.text, language: data.language };
+  }
+  const blob = await res.blob();
+  return { mode: "bulbul", text: "", language, audioUrl: URL.createObjectURL(blob) };
+}
+
+export async function speakText(
+  text: string,
+  language: string,
+  options: { signal?: AbortSignal; onEnded?: () => void } = {}
+): Promise<string> {
+  stopSpeech();
   const token = getToken();
   const res = await fetch(`${API_BASE}/api/v1/voice/speak`, {
     method: "POST",
@@ -184,17 +245,50 @@ export async function speakText(text: string, language: string): Promise<string>
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: JSON.stringify({ text, language }),
+    signal: options.signal,
   });
-  if (!res.ok) throw new ApiError(res.status, "Speech generation failed");
+  if (!res.ok) {
+    let detail = res.status === 429
+      ? "Too many audio requests. Please wait a moment and try again."
+      : "Speech generation failed";
+    try {
+      const data = (await res.json()) as { detail?: unknown };
+      if (typeof data.detail === "string" && data.detail.trim()) detail = data.detail;
+    } catch {
+      /* non-JSON error body */
+    }
+    throw new ApiError(res.status, detail);
+  }
   if ((res.headers.get("content-type") ?? "").includes("application/json")) {
     const data = (await res.json()) as { mode: string; text: string; language: string };
-    speakWithBrowser(data.text, data.language);
+    speakWithBrowser(data.text, data.language, options.onEnded);
     return data.mode;
   }
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   const audio = new Audio(url);
-  await audio.play();
-  audio.onended = () => URL.revokeObjectURL(url);
+  activeAudio = audio;
+  activeAudioUrl = url;
+  const finish = () => {
+    if (activeAudio !== audio) return;
+    activeAudio = null;
+    if (activeAudioUrl === url) {
+      URL.revokeObjectURL(url);
+      activeAudioUrl = null;
+    }
+    options.onEnded?.();
+  };
+  audio.onended = finish;
+  audio.onerror = finish;
+  try {
+    await audio.play();
+  } catch (err) {
+    if (activeAudio === audio) {
+      activeAudio = null;
+      URL.revokeObjectURL(url);
+      activeAudioUrl = null;
+    }
+    throw err;
+  }
   return "bulbul";
 }

@@ -42,7 +42,7 @@ def test_bulbul_pro_chunks_and_merges_wav(live, monkeypatch):
     def speech(path, payload, timeout):
         assert path == "/text-to-speech" and timeout == 90
         assert payload["model"] == "bulbul:v4-pro"
-        assert payload["speaker"] == "shubh_en_narration_gentle"
+        assert payload["speaker"] == "aparna_en_edtech"
         assert payload["language_code"] == "mr-IN"
         assert 0 < len(payload["text"]) <= 500
         calls.append(payload["text"])
@@ -58,6 +58,155 @@ def test_bulbul_pro_chunks_and_merges_wav(live, monkeypatch):
     assert "".join(calls) == text
     with wave.open(io.BytesIO(audio), "rb") as reader:
         assert reader.readframes(4) == bytes([1, 2, 3])
+
+
+def test_public_sample_uses_bulbul_and_caches(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.routes import tutor
+
+    calls = []
+
+    class Provider:
+        def synthesize(self, text, language, speaker=""):
+            calls.append((text, language))
+            return b"RIFF-sample-wav"
+
+    monkeypatch.setattr(tutor, "get_sarvam_client", lambda: Provider())
+    monkeypatch.setattr(tutor, "_SAMPLE_AUDIO", {})
+    monkeypatch.setattr(tutor, "_SAMPLE_FAILED_UNTIL", {})
+    with TestClient(app) as client:
+        first = client.post("/api/v1/voice/sample", json={"language": "ta-IN"})
+        second = client.post("/api/v1/voice/sample", json={"language": "ta-IN"})
+    assert first.status_code == 200
+    assert first.content == b"RIFF-sample-wav"
+    assert first.headers["content-type"] == "audio/wav"
+    assert second.content == b"RIFF-sample-wav"
+    assert len(calls) == 1
+    assert calls[0][1] == "ta-IN"
+    assert "திமிங்கலங்கள்" in calls[0][0]
+
+
+def test_public_sample_failure_is_negatively_cached_without_leaking_detail(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.routes import tutor
+    from app.services.sarvam.client import SarvamUnavailable
+
+    calls = []
+
+    class Provider:
+        def synthesize(self, text, language, speaker=""):
+            calls.append(language)
+            raise SarvamUnavailable("Sarvam /text-to-speech failed with HTTP 500: secret upstream body")
+
+    monkeypatch.setattr(tutor, "get_sarvam_client", lambda: Provider())
+    monkeypatch.setattr(tutor, "_SAMPLE_AUDIO", {})
+    monkeypatch.setattr(tutor, "_SAMPLE_FAILED_UNTIL", {})
+    with TestClient(app) as client:
+        first = client.post("/api/v1/voice/sample", json={"language": "gu-IN"})
+        second = client.post("/api/v1/voice/sample", json={"language": "gu-IN"})
+    assert first.status_code == 200
+    assert first.json()["mode"] == "browser_tts_fallback"
+    assert "secret upstream body" not in first.text
+    assert "Sarvam" not in first.json()["detail"]
+    assert second.status_code == 200
+    assert len(calls) == 1
+
+
+def test_speak_throttles_bursts_and_caches_identical_text(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.core.ratelimit import SlidingWindowLimiter
+    from app.main import app
+    from app.routes import tutor
+
+    calls = []
+
+    class Provider:
+        def synthesize(self, text, language, speaker=""):
+            calls.append(text)
+            return b"RIFF-" + text.encode()
+
+    monkeypatch.setattr(tutor, "get_sarvam_client", lambda: Provider())
+    monkeypatch.setattr(tutor, "_SPEAK_BURST", SlidingWindowLimiter(2, 60))
+    monkeypatch.setattr(tutor, "_SPEAK_SUSTAINED", SlidingWindowLimiter(5, 60))
+    from collections import OrderedDict
+
+    monkeypatch.setattr(tutor, "_SPEAK_CACHE", OrderedDict())
+
+    with TestClient(app) as client:
+        registered = client.post(
+            "/api/v1/auth/register",
+            json={"email": "speak-limit@example.org", "password": "password123"},
+        )
+        headers = {"Authorization": f"Bearer {registered.json()['access_token']}"}
+        same = client.post(
+            "/api/v1/voice/speak", json={"text": "hello", "language": "en-IN"}, headers=headers
+        )
+        assert same.status_code == 200
+        repeat = client.post(
+            "/api/v1/voice/speak", json={"text": "hello", "language": "en-IN"}, headers=headers
+        )
+        assert repeat.status_code == 200
+        assert repeat.headers.get("x-tts-cache") == "hit"
+        assert len(calls) == 1
+        second = client.post(
+            "/api/v1/voice/speak", json={"text": "world", "language": "en-IN"}, headers=headers
+        )
+        assert second.status_code == 200
+        blocked = client.post(
+            "/api/v1/voice/speak", json={"text": "third", "language": "en-IN"}, headers=headers
+        )
+        assert blocked.status_code == 429
+        assert int(blocked.headers["retry-after"]) > 0
+        assert "Too many audio requests" in blocked.json()["detail"]
+        assert len(calls) == 2
+
+
+def test_tutor_reply_strips_inline_page_markers():
+    from app.routes.tutor import _clean_tutor_text
+
+    raw = "स्पष्टीकरण: [page 1] यह पाठ है [page 1]। नए विचार (page 2) भी हैं [p. 3]।"
+    cleaned = _clean_tutor_text(raw)
+    assert cleaned == "स्पष्टीकरण: यह पाठ है। नए विचार भी हैं।"
+    assert "page" not in cleaned.lower()
+
+
+def test_dictate_rate_limit_and_degraded_false(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.core.ratelimit import SlidingWindowLimiter
+    from app.main import app
+    from app.routes import tutor
+
+    class Provider:
+        mock = False
+
+        def dictate(self, audio, purpose):
+            return "draft", False
+
+    monkeypatch.setattr(tutor, "get_sarvam_client", lambda: Provider())
+    monkeypatch.setattr(tutor, "_DICTATE_BURST", SlidingWindowLimiter(2, 60))
+    monkeypatch.setattr(tutor, "_DICTATE_SUSTAINED", SlidingWindowLimiter(5, 60))
+    with TestClient(app) as client:
+        registered = client.post(
+            "/api/v1/auth/register",
+            json={"email": "dictate-limit@example.org", "password": "password123"},
+        )
+        headers = {"Authorization": f"Bearer {registered.json()['access_token']}"}
+        files = {"file": ("clip.webm", b"audio", "audio/webm")}
+        for _ in range(2):
+            ok = client.post(
+                "/api/v1/voice/dictate?purpose=note", headers=headers, files=files
+            )
+            assert ok.status_code == 200, ok.text
+            assert ok.json()["degraded"] is False
+        blocked = client.post("/api/v1/voice/dictate?purpose=note", headers=headers, files=files)
+        assert blocked.status_code == 429
+        assert int(blocked.headers["retry-after"]) > 0
 
 
 def test_mayura_keeps_long_sentences(live, monkeypatch):

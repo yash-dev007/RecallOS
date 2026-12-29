@@ -22,9 +22,9 @@ The same codes are sent to Mayura (translation), Bulbul (speech), the tutor mode
 
 ## Dictate a note or question
 
-Open **Library → Add text** or the reading tutor. Choose **Dictate note** or, in the tutor, **Dictate question**. Stop recording within 29 seconds. Review the draft, then insert or discard it. Inserting appends to what you typed. Edit before you save or ask.
+Open **Library → Add text** or the reading tutor. Choose **Dictate note** or, in the tutor, **Dictate question**. Stop recording within 29 seconds; the recorder shows live amplitude bars and a 29-second progress bar, and the button shows a spinner while waiting for the microphone or transcription. The editable draft opens in a textarea so you can fix wording before inserting or discarding it. Inserting appends to what you typed.
 
-The server sends a clip with purpose-specific formatting instructions to [Dictate](https://docs.sarvam.ai/api-reference/dictate/clip). The request uses automatic language detection and preserves mixed-language speech. No book passages are attached. If the provider returns a raw transcript, the draft is labeled for review. If recording fails, you can still type.
+The server sends a clip with purpose-specific formatting instructions to [Dictate](https://docs.sarvam.ai/api-reference/dictate/clip). The request uses automatic language detection and preserves mixed-language speech. No book passages are attached. `degraded` is true only when the provider reports a degraded result (boolean `false` is handled correctly). Dictate drafts stay in the form and do not create a `VoiceSession`; Brain Test transcription does save the original transcript. Dictation is throttled at 4 requests / 15 s and 30 / 10 min per account (transcription 6 / 15 s and 40 / 10 min). If recording fails or the limit is hit, the server's message is shown and you can still type.
 
 ## From microphone to Brain Test answer
 
@@ -59,6 +59,7 @@ SARVAM_LLM_MODEL=sarvam-105b
 SARVAM_STT_MODEL=saaras:v4
 SARVAM_TRANSLATION_MODEL=mayura:v1
 SARVAM_TTS_MODEL=bulbul:v4-pro
+SARVAM_TTS_DEFAULT_SPEAKER=aparna_en_edtech
 ```
 
 Restart the API and any separate worker. If you upgraded an existing installation, check both the server environment and `.env`. Exported settings take priority. The client sends the key in `api-subscription-key` to `https://api.sarvam.ai` by default. See [the example configuration](../.env.example) for overrides. Keep secrets out of browser settings.
@@ -68,10 +69,11 @@ Restart the API and any separate worker. If you upgraded an existing installatio
 Sarvam must enable Pro for your account. RecallOS uses the [Bulbul v4 Pro REST API](https://sarvam-preview-01a2a6dd-b898-7320-b77f-85dbd2eaa570.docs.buildwithfern.com/api/api-guides-tutorials/text-to-speech/bulbul-v4-pro) through its existing HTTP client. No additional SDK is needed.
 
 1. The reader sends the tutor reply in its selected language. Brain Test sends the question in English.
-2. The server uses the request’s `speaker`, then `SARVAM_TTS_DEFAULT_SPEAKER`, then `shubh_en_narration_gentle`. The web player omits `speaker`, so the server setting controls its voice.
-3. The server divides text into requests of up to 500 characters each, including tags. Each request has a 90-second timeout. Playback starts after the server joins all clips into one WAV, so long passages can take longer.
+2. The server uses the request’s `speaker`, then `SARVAM_TTS_DEFAULT_SPEAKER`, then `aparna_en_edtech` (Aparna's teaching persona; the plain id `aparna` is rejected by Sarvam). Onboarding and Settings offer curated Aparna personas from `TTS_VOICES` in [`format.ts`](../apps/web/src/lib/format.ts), including the server default.
+3. Synthesis uses lively teacher prosody: `pitch: 0.18`, `pace: 1.18`, `loudness: 1.15`, `temperature: 0.9`, plus a warm, enthusiastic tutor prompt with natural exclamations. The server divides text into requests of up to 500 characters each, including tags. Each request has a 90-second timeout. Playback starts after the server joins all clips into one WAV, so long passages can take longer.
+4. The landing page calls the public `POST /voice/sample` endpoint, which synthesizes only the fixed whale passage and caches one WAV per language. `POST /voice/speak` caches identical text/language/voice results in an LRU and throttles synthesis per account (3 burst / 10 s, 20 / 5 min).
 
-If Sarvam denies access, the API returns HTTP 502. It does not switch to Flash or browser speech. Browser speech is available in development mock mode.
+If Sarvam denies access, the API returns HTTP 502. It does not switch to Flash or browser speech. Browser speech is available in development mock mode. Listen buttons show a spinner while generating audio and switch to a Stop control during playback; duplicate requests are prevented client-side as well as by the server limits.
 
 ## Verify live access
 

@@ -7,7 +7,7 @@ import { BookOpen, Brain, Loader2, Search, Trash2, Upload } from "lucide-react";
 import { ApiError, api, apiFetch, type Book, type UserProfile } from "@/lib/api";
 import { Shell } from "@/components/Shell";
 import { Dictation } from "@/components/Dictation";
-import { Badge, Button, Card, EmptyState, ErrorBanner, Input, Select } from "@/components/ui";
+import { Badge, Button, Card, EmptyState, ErrorBanner, Input, LoadingSpinner, Select } from "@/components/ui";
 import { isSupportedLanguage, LANGUAGES } from "@/lib/format";
 
 const STATUS_TONE: Record<string, "sage" | "amber" | "red" | "forest"> = {
@@ -18,6 +18,44 @@ const STATUS_TONE: Record<string, "sage" | "amber" | "red" | "forest"> = {
   uploaded: "amber",
   failed: "red",
 };
+
+interface UploadLimits {
+  max_upload_mb: number;
+  max_pdf_pages: number;
+  direct_upload_threshold_mb: number;
+  direct_upload_enabled: boolean;
+}
+
+const DEFAULT_LIMITS: UploadLimits = {
+  max_upload_mb: 100,
+  max_pdf_pages: 1500,
+  direct_upload_threshold_mb: 4,
+  direct_upload_enabled: true,
+};
+
+function LibrarySkeleton() {
+  return (
+    <div aria-hidden="true" className="book-grid mt-4 grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+      {[0, 1, 2, 3, 4, 5].map((i) => (
+        <div key={i} className="study-card flex flex-col">
+          <div className="flex items-center gap-4">
+            <div className="skeleton h-[88px] w-16 shrink-0 rounded-l-sm rounded-r-lg" />
+            <div className="min-w-0 flex-1">
+              <div className="skeleton h-5 w-4/5 rounded-lg" />
+              <div className="skeleton mt-2 h-4 w-3/5 rounded-full" />
+              <div className="skeleton mt-2 h-5 w-16 rounded-full" />
+            </div>
+          </div>
+          <div className="mt-auto flex items-center gap-2 pt-5">
+            <div className="skeleton h-9 w-20 rounded-full" />
+            <div className="skeleton h-9 w-32 rounded-full" />
+            <div className="skeleton ml-auto h-8 w-8 rounded-lg" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export default function LibraryPage() {
   const queryClient = useQueryClient();
@@ -30,24 +68,46 @@ export default function LibraryPage() {
   const bookLanguage = saved && isSupportedLanguage(saved) ? saved : "en-IN";
   const [pdfOverride, setLanguage] = useState<string>();
   const language = pdfOverride ?? bookLanguage;
+  const limitsQuery = useQuery<UploadLimits>({
+    queryKey: ["upload-limits"],
+    queryFn: () => api.get<UploadLimits>("/api/v1/upload-limits"),
+    staleTime: 5 * 60_000,
+  });
+  const limits = limitsQuery.data ?? DEFAULT_LIMITS;
+  // Until /upload-limits answers, only the server can enforce the real limits.
+  const limitsKnown = Boolean(limitsQuery.data);
+  const effectiveLimitMb = limits.direct_upload_enabled
+    ? limits.max_upload_mb
+    : Math.min(limits.max_upload_mb, limits.direct_upload_threshold_mb);
 
   const books = useQuery<Book[]>({
     queryKey: ["books", q],
     queryFn: () => api.get<Book[]>(`/api/v1/books${q ? `?q=${encodeURIComponent(q)}` : ""}`),
     refetchInterval: (query) => {
       const data = query.state.data ?? [];
-      return data.some((b) => b.status !== "ready" && b.status !== "failed") ? 3000 : false;
+      return data.some((b) => ["uploaded", "processing", "indexing"].includes(b.status)) ? 3000 : false;
     },
   });
 
   async function onUpload(file: File | undefined) {
     if (!file) return;
     setError(null);
+    if (limitsKnown && file.size > effectiveLimitMb * 1024 * 1024) {
+      setError(`This PDF is ${(file.size / (1024 * 1024)).toFixed(1)} MB — the upload limit is ${effectiveLimitMb} MB.`);
+      if (fileRef.current) fileRef.current.value = "";
+      return;
+    }
+    const directThreshold = limits.direct_upload_threshold_mb * 1_000_000;
+    if (limitsKnown && file.size > directThreshold && !limits.direct_upload_enabled) {
+      setError(`Files over ${limits.direct_upload_threshold_mb} MB need direct cloud upload, which isn't configured on this deployment.`);
+      if (fileRef.current) fileRef.current.value = "";
+      return;
+    }
     setUploading(true);
     try {
       // Hosting functions reject bodies over ~4.5 MB (413); larger PDFs go
       // straight to object storage via a presigned URL, then register here.
-      if (file.size > 4_000_000) {
+      if (file.size > directThreshold) {
         const { url, key } = await api.post<{ url: string; key: string }>("/api/v1/books/upload-url", {
           filename: file.name,
         });
@@ -67,7 +127,7 @@ export default function LibraryPage() {
     } catch (e) {
       setError(
         e instanceof ApiError && e.status === 413
-          ? "This PDF exceeds the upload size limit."
+          ? `This PDF exceeds the ${effectiveLimitMb} MB upload limit.`
           : e instanceof Error
             ? e.message
             : "Upload failed",
@@ -96,6 +156,12 @@ export default function LibraryPage() {
           <h1>My <em>library</em></h1>
           <p className="mt-1 max-w-lg text-sm text-charcoal/70">
             In live mode, Sarvam Vision reads every page of your PDF. Only upload documents you have permission to share.
+          </p>
+          <p className="mt-1.5 max-w-lg text-xs text-charcoal/60">
+            PDF only · up to {effectiveLimitMb} MB · up to {limits.max_pdf_pages.toLocaleString()} pages
+            {limits.direct_upload_enabled && (
+              <> · files over {limits.direct_upload_threshold_mb} MB upload directly to secure storage</>
+            )}
           </p>
         </div>
         <div className="flex w-full flex-wrap items-end gap-2 sm:w-auto">
@@ -139,9 +205,10 @@ export default function LibraryPage() {
 
       <div className="mt-6">
         {books.isLoading ? (
-          <p className="flex items-center gap-2 text-sm text-charcoal/60">
-            <Loader2 size={16} className="animate-spin" aria-hidden /> Loading your library…
-          </p>
+          <div>
+            <LoadingSpinner label="Loading your library…" />
+            <LibrarySkeleton />
+          </div>
         ) : books.isError ? (
           <ErrorBanner message="Could not load your library. Refresh the page to try again." />
         ) : books.data && books.data.length > 0 ? (

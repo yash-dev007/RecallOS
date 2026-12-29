@@ -6,7 +6,7 @@ An API is a set of requests the website can make. **GET** reads data, **POST** s
 
 The local base is `http://127.0.0.1:8000/api/v1`. See [interactive documentation](http://127.0.0.1:8000/docs) or [OpenAPI JSON](http://127.0.0.1:8000/openapi.json) while the server runs. The tables give the main inputs and results. [Request schemas](../apps/api/app/schemas.py) give exact field types and defaults.
 
-Use JSON for HTTP request bodies unless the row specifies a file. Send `Authorization: Bearer <access_token>` on protected HTTP requests. Registration, login and both health checks are public. The WebSocket uses a query token instead of the HTTP header.
+Use JSON for HTTP request bodies unless the row specifies a file. Send `Authorization: Bearer <access_token>` on protected HTTP requests. Registration, login, both health checks, upload limits and the public landing sample are unauthenticated. The WebSocket uses a query token instead of the HTTP header. Auth and profile responses are `Cache-Control: no-store`; auth failures return `WWW-Authenticate: Bearer`.
 
 ## Account and status
 
@@ -14,12 +14,18 @@ Use JSON for HTTP request bodies unless the row specifies a file. Send `Authoriz
 |---|---|
 | `GET /health/live` | Process status and AI mode |
 | `GET /health/ready` | Database check, status, mode and mock notice |
-| `POST /auth/register` | Email, password of at least eight characters and optional display name → token and user |
-| `POST /auth/login` | Email and password → token and user |
+| `POST /auth/register` | Email, password of 8–128 characters and optional display name (max 120) → token and user. Throttled per IP. Duplicate emails return a generic 409. |
+| `POST /auth/login` | Email and password (max 128) → token and user. 10 failed attempts per IP+email / 15 min and 40 per IP / 15 min return 429 with `Retry-After`. |
 | `POST /auth/logout` | Revoke this token → 204 |
 | `GET /me` | Current profile and preferences |
-| `PATCH /me/preferences` | Changed fields such as `explanation_language`, `timezone` or `daily_goal_minutes` → updated profile |
+| `PATCH /me/preferences` | Changed fields such as `explanation_language`, `timezone`, `tts_speaker` (Aparna voice id) or `daily_goal_minutes` (5–240) → updated profile |
 | `DELETE /me` | Delete the current local account and its study data → 204 |
+
+## Upload limits
+
+| Request | Input → result |
+|---|---|
+| `GET /upload-limits` | Public: `max_upload_mb` (default 100), `max_pdf_pages` (default 1500), `direct_upload_threshold_mb` (4) and `direct_upload_enabled`. The library displays these and pre-checks file size. |
 
 ## Library and reader
 
@@ -27,7 +33,9 @@ Use JSON for HTTP request bodies unless the row specifies a file. Send `Authoriz
 |---|---|
 | `GET /books` | Optional query `q` searches title or author → owned books |
 | `POST /books` | Title, optional author, category, language and `text` → book record. With `text`, page 1 and its search index are saved in the same transaction. Use a distinct notes title. |
-| `POST /books/upload` | Multipart `file`, optional `language` query: one of the 11 supported codes or `indic` (default `en-IN`) → book awaiting processing |
+| `POST /books/upload` | Multipart `file` (up to `MAX_UPLOAD_MB`, default 100 MB), optional `language` query: one of the 11 supported codes or `indic` (default `en-IN`) → book awaiting processing. Use the presigned direct-upload pair below for files over 4 MB on serverless hosts. |
+| `POST /books/upload-url` | `filename` ending in `.pdf` → presigned `url`, storage `key` and `expires_in` (requires object storage; 503 if not configured) |
+| `POST /books/upload-complete` | `key`, `filename`, `language` → downloads and validates the stored PDF (magic bytes, size limit, duplicate hash) and queues processing |
 | `GET /books/{book_id}` | Book, saved progress and `can_reindex` for ready books with local passage vectors in live mode |
 | `POST /books/{book_id}/reindex` | Owner only, no body. Sends local passages for hosted indexing and returns the number updated in `indexed`. Returns 409 outside live mode or before the book is ready. A provider failure returns 502 and leaves the old index intact. |
 | `DELETE /books/{book_id}` | Delete the book and associated records → 204 |
@@ -46,17 +54,18 @@ Use JSON for HTTP request bodies unless the row specifies a file. Send `Authoriz
 
 | Request | Input → result |
 |---|---|
-| `POST /tutor/{mode}` | Text or book ID, optional question, page, chapter and language → reply, source references and AI mode. Modes are explain, simplify, translate, example, ask and discuss. |
-| `POST /voice/speak` | JSON with `text`, optional `language` (default `mr-IN`) and optional `speaker` → one `audio/wav` response in live mode or JSON with `mode: "browser_tts_fallback"` in mock mode |
-| `POST /voice/dictate?purpose=note` | Required query `purpose` is `note` or `question`. Multipart audio `file` up to 10,000,000 bytes and 30 seconds → `text`, `degraded` and `ai_mode`. Empty text means no speech detected. |
-| `POST /voice/transcribe` | Multipart `file` and optional `language` query → editable Brain Test transcript |
-| `WS /voice/stream` | Token and optional language in query, binary chunks then end message → [buffered transcription](sarvam-integration.md) |
-| `POST /learning/sessions` | `book_id`, optional `chapter_id` and `question_count` (default 5) → test and questions |
+| `POST /tutor/{mode}` | Text (max 20,000 chars) or book ID, optional question (max 2,000), page, chapter and language → reply, source references and AI mode. Modes are explain, simplify, translate, example, ask and discuss. `ask` requires a non-empty question. Inline `[page N]` markers are stripped from replies; sources are returned separately. |
+| `POST /voice/speak` | JSON with `text` (1–20,000 chars), optional `language` (default `mr-IN`) and optional `speaker` → one `audio/wav` response in live mode or JSON with `mode: "browser_tts_fallback"` in mock mode. Burst limit 3 / 10 s and 20 / 5 min per account; identical text/language/voice is served from an LRU cache (`X-TTS-Cache: hit`) without consuming quota. |
+| `POST /voice/sample` | Public landing sample: JSON `{ "language": "en-IN" }` → cached Bulbul WAV for the fixed whale passage, or `browser_tts_fallback` JSON in mock/unavailable mode |
+| `POST /voice/dictate?purpose=note` | Required query `purpose` is `note` or `question`. Multipart audio `file` up to 10,000,000 bytes and 30 seconds → `text`, `degraded` and `ai_mode`. Empty text means no speech detected. Throttled 4 / 15 s and 30 / 10 min per account. |
+| `POST /voice/transcribe` | Multipart `file` and optional `language` query → editable Brain Test transcript. Throttled 6 / 15 s and 40 / 10 min per account. |
+| `WS /voice/stream` | Token and optional language in query, binary chunks then end message → [buffered transcription](sarvam-integration.md). Shares the STT limits; empty streams are rejected. |
+| `POST /learning/sessions` | `book_id`, optional `chapter_id` (must belong to the book) and `question_count` (default 5, 1–20) → test and questions |
 | `GET /learning/sessions` | Latest 20 tests or all matching a `book_id` query, including progress |
 | `GET /learning/sessions/{session_id}` | Questions and submitted work for review or resumption |
-| `POST /learning/sessions/{session_id}/answers` | `question_id`, `answer_text`, optional `transcript`, `parent_question_id` and `idempotency_key` → evaluation, possible follow-up and scheduled reviews |
+| `POST /learning/sessions/{session_id}/answers` | `question_id`, `answer_text` (max 20,000), optional `transcript`, `parent_question_id` and `idempotency_key` (max 128) → evaluation, possible follow-up and scheduled reviews |
 
-The [speech client](sarvam-integration.md#read-aloud-with-bulbul-v4-pro) splits longer passages on the server. Send the full passage once. A live provider failure returns HTTP 502 with `Speech generation failed`. The browser can keep displaying the text.
+The [speech client](sarvam-integration.md#read-aloud-with-bulbul-v4-pro) splits longer passages on the server. Send the full passage once. A live provider failure returns HTTP 502 with `Speech generation failed`. The browser can keep displaying the text. `429` responses include `Retry-After`.
 
 Every `language` field above (book, explanation, answer, tutor, speech and transcription) accepts only the 11 supported codes — `en-IN`, `bn-IN`, `gu-IN`, `hi-IN`, `kn-IN`, `ml-IN`, `mr-IN`, `od-IN`, `pa-IN`, `ta-IN`, `te-IN` — and returns HTTP 422 otherwise. Defaults are `en-IN` for books and PDF upload, `mr-IN` for tutor, speech and transcription. PDF upload additionally accepts `indic`.
 
@@ -130,4 +139,4 @@ Read `evaluation.score` and `evaluation.confidence` together. An empty `schedule
 
 ## When a request fails
 
-Check the response’s `detail` field. **400** usually means missing or unsuitable content. **401** requires sign-in. **404** can mean a missing item or another reader’s item. **409** covers conflicts such as a duplicate PDF or stale schedule version. **413** means the upload is too large. **422** indicates invalid fields or page bounds. **502** can mean a provider error or no usable question evidence. For processing failures after upload, read the book status separately.
+Check the response's `detail` field. **400** usually means missing or unsuitable content. **401** requires sign-in. **404** can mean a missing item or another reader's item. **409** covers conflicts such as a duplicate PDF or stale schedule version. **413** means the upload exceeds `MAX_UPLOAD_MB` (the message includes the MB limit). **422** indicates invalid fields, oversized inputs or page bounds. **429** means a rate limit was hit; wait for `Retry-After` seconds. **502** can mean a provider error or no usable question evidence (provider details are not leaked). For processing failures after upload, read the book status separately.

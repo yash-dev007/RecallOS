@@ -355,9 +355,14 @@ class SarvamClient:
         chosen_speaker = speaker or self.settings.sarvam_tts_speaker
         audio_parts: list[bytes] = []
         for chunk in chunks:
+            # Lively, upbeat teacher delivery: slightly higher pitch, a brisk
+            # pace, a touch more loudness and higher sampling temperature so
+            # Bulbul varies its intonation instead of reading flatly.
             payload: dict = {
-                "pitch": 0.0,
-                "pace": 1.1,
+                "pitch": 0.18,
+                "pace": 1.18,
+                "loudness": 1.15,
+                "temperature": 0.9,
                 "text": chunk,
                 "speech_sample_rate": 22050,
                 "language_code": language,
@@ -366,7 +371,7 @@ class SarvamClient:
             if chosen_speaker:
                 payload["speaker"] = chosen_speaker
             elif pro:
-                payload["speaker"] = "shubh_en_narration_gentle"
+                payload["speaker"] = "aparna_en_edtech"
             data = self._post("/text-to-speech", payload, timeout=90.0)
             audios = data.get("audios") or []
             if not audios:
@@ -425,7 +430,7 @@ class SarvamClient:
             text = result["text"]
             if not isinstance(text, str):
                 raise TypeError
-            return text.strip(), result.get("degraded") is not None
+            return text.strip(), bool(result.get("degraded"))
         except (httpx.HTTPError, KeyError, ValueError, TypeError) as exc:
             raise SarvamUnavailable("Dictation unavailable. Retry or type instead.") from exc
 

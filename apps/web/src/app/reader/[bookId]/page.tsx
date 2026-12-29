@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   Bookmark,
   Brain,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Highlighter,
@@ -15,13 +16,16 @@ import {
   PanelLeft,
   PanelRight,
   Send,
+  Square,
   StickyNote,
   Trash2,
   Volume2,
+  X,
 } from "lucide-react";
-import { api, speakText, type Book, type Chapter, type UserProfile } from "@/lib/api";
+import { api, type Book, type Chapter, type UserProfile } from "@/lib/api";
 import { LANGUAGES } from "@/lib/format";
 import { useReadingSession } from "@/hooks/useReadingSession";
+import { useSpeechPlayback, type SpeechState } from "@/hooks/useSpeechPlayback";
 import { Shell } from "@/components/Shell";
 import { Dictation } from "@/components/Dictation";
 import { Badge, Button, ErrorBanner, Select } from "@/components/ui";
@@ -60,6 +64,98 @@ const MODES = [
   { id: "ask", label: "Ask" },
 ] as const;
 
+function ListenButton({ state, onClick }: { state: SpeechState; onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={state === "loading"}
+      aria-busy={state === "loading"}
+      className="inline-flex items-center gap-1.5 rounded-lg bg-forest px-2.5 py-1.5 text-xs font-medium text-white hover:bg-forest-deep disabled:cursor-wait disabled:opacity-70"
+    >
+      {state === "loading"
+        ? <Loader2 size={13} className="animate-spin" aria-hidden />
+        : state === "playing"
+          ? <Square size={12} fill="currentColor" aria-hidden />
+          : <Volume2 size={13} aria-hidden />}
+      {state === "loading" ? "Preparing…" : state === "playing" ? "Stop" : "Listen"}
+    </button>
+  );
+}
+
+function ExplanationSkeleton() {
+  return (
+    <div className="reader-explanation" role="status" aria-busy="true">
+      <span className="sr-only">Preparing explanation…</span>
+      <div className="flex items-center justify-between gap-3">
+        <div className="skeleton h-4 w-44" />
+        <div className="skeleton h-8 w-24 rounded-lg" />
+      </div>
+      <div className="skeleton mt-4 h-6 w-56 max-w-full" />
+      <div className="mt-5 grid gap-3">
+        {[100, 94, 98, 88, 96, 72].map((width, index) => (
+          <div key={index} className="skeleton h-4" style={{ width: `${width}%` }} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ExplanationCard({ result, state, note, onListen, onClose }: {
+  result: TutorResponse;
+  state: SpeechState;
+  note: string | null;
+  onListen: () => void;
+  onClose: () => void;
+}) {
+  const cardRef = useRef<HTMLElement>(null);
+  const languageLabel = LANGUAGES.find((item) => item.code === result.language)?.label ?? result.language;
+  const paragraphs = result.text.split(/\n{2,}/).map((part) => part.trim()).filter(Boolean);
+
+  useEffect(() => {
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    cardRef.current?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "nearest" });
+  }, [result.text]);
+
+  return (
+    <article ref={cardRef} className="reader-explanation" aria-label="Tutor explanation">
+      <header className="reader-explanation-head">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold uppercase tracking-wide text-forest">
+            {result.mode} · {languageLabel}
+          </p>
+          <h2 className="mt-1 text-xl">Explanation</h2>
+          <p role="status" className="reader-explanation-status">
+            <CheckCircle2 size={14} aria-hidden /> Explanation generated — read below or press Listen.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <ListenButton state={state} onClick={onListen} />
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close explanation"
+            className="rounded-lg p-1.5 text-charcoal/50 hover:bg-sage hover:text-forest"
+          >
+            <X size={16} aria-hidden />
+          </button>
+        </div>
+      </header>
+      <div lang={result.language} className="reader-explanation-text">
+        {(paragraphs.length ? paragraphs : [result.text]).map((paragraph, index) => (
+          <p key={index}>{paragraph}</p>
+        ))}
+      </div>
+      <footer className="reader-explanation-footer">
+        {note && <p>{note}</p>}
+        {result.source_references.length > 0 && (
+          <p>Sources: {result.source_references.map((ref) => `p.${ref.page}`).join(", ")}</p>
+        )}
+        <p>{result.ai_mode === "mock" ? "Mock AI" : "Sarvam 105B"}</p>
+      </footer>
+    </article>
+  );
+}
+
 export default function ReaderPage() {
   const params = useParams<{ bookId: string }>();
   const bookId = params.bookId;
@@ -73,7 +169,7 @@ export default function ReaderPage() {
   const language = override ?? me.data?.preferences.explanation_language ?? "mr-IN";
   const [mode, setMode] = useState<(typeof MODES)[number]["id"]>("explain");
   const [question, setQuestion] = useState("");
-  const [speakNote, setSpeakNote] = useState<string | null>(null);
+  const speech = useSpeechPlayback();
   const [showChapters, setShowChapters] = useState(true);
   const [showTutor, setShowTutor] = useState(true);
   const [noteText, setNoteText] = useState("");
@@ -110,6 +206,7 @@ export default function ReaderPage() {
     const total = book.data?.page_count ?? pageData.data?.total_pages ?? 1;
     const next = Math.min(Math.max(1, n), Math.max(1, total));
     if (next === page) return;
+    speech.reset();
     setSelection("");
     tutor.reset();
     setPage(next);
@@ -131,24 +228,22 @@ export default function ReaderPage() {
         page,
         book_id: bookId,
       }),
-    onSuccess: () => setError(null),
+    onMutate: () => {
+      speech.reset();
+    },
+    onSuccess: () => {
+      setError(null);
+    },
     onError: (e) => setError(e instanceof Error ? e.message : "Tutor request failed"),
   });
 
   const tutorOut = tutor.data;
-  async function listen() {
+  function listen() {
     if (!tutorOut) return;
-    try {
-      setSpeakNote(null);
-      const how = await speakText(tutorOut.text, tutorOut.language);
-      setSpeakNote(
-        how === "browser_tts_fallback"
-          ? "Playing with your browser's voice (mock mode — Bulbul runs in live mode)."
-          : "Playing Bulbul audio."
-      );
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not play audio");
-    }
+    void speech.play(tutorOut.text, tutorOut.language, {
+      bulbul: "Playing Bulbul audio.",
+      browser: "Playing with your browser's voice (mock mode — Bulbul runs in live mode).",
+    });
   }
 
   const addAnnotation = useMutation({
@@ -182,7 +277,11 @@ export default function ReaderPage() {
           <ArrowLeft size={15} aria-hidden /> Library
         </Link>
         <h1 className="min-w-0 flex-1 truncate text-xl font-bold" title={book.data?.title}>
-          {book.data?.title ?? "Loading…"}
+          {book.data?.title ?? (
+            <span className="skeleton inline-block h-5 w-48 max-w-full rounded-lg align-middle">
+              <span className="sr-only">Loading book…</span>
+            </span>
+          )}
         </h1>
         <Badge tone="sage">
           Page {page} / {totalPages || "…"}
@@ -269,12 +368,21 @@ export default function ReaderPage() {
           </aside>
         )}
 
-        <section className="w-full min-w-0 rounded-2xl bg-white px-5 py-6 md:px-8 xl:flex-1">
+        <div className="reader-main min-w-0 w-full flex-1 space-y-4">
+        <section className="w-full min-w-0 rounded-2xl bg-white px-5 py-6 md:px-8">
           <div ref={readingRef} onMouseUp={captureSelection} onTouchEnd={captureSelection}>
             {pageData.isLoading ? (
-              <p className="flex items-center gap-2 text-sm text-charcoal/60">
-                <Loader2 size={16} className="animate-spin" aria-hidden /> Loading page…
-              </p>
+              <div role="status" aria-live="polite">
+                <span className="sr-only">Loading page…</span>
+                <div aria-hidden="true" className="reading-text">
+                  <div className="skeleton mb-4 h-4 w-1/3 rounded-full" />
+                  {[100, 96, 92, 100, 88, 95, 70, 100, 60].map((w, i) => (
+                    <div key={i} className="skeleton my-3 h-4 rounded-full" style={{ width: `${w}%` }} />
+                  ))}
+                </div>
+              </div>
+            ) : pageData.isError ? (
+              <ErrorBanner message="Could not load this page. Check your connection and try turning the page again." />
             ) : pageData.data?.needs_ocr ? (
               <div>
                 <ErrorBanner message="This page appears to be scanned and has little extractable text (OCR required)." />
@@ -297,6 +405,17 @@ export default function ReaderPage() {
             </Button>
           </div>
         </section>
+        {tutor.isPending && <ExplanationSkeleton />}
+        {!tutor.isPending && tutorOut && (
+          <ExplanationCard
+            result={tutorOut}
+            state={speech.state}
+            note={speech.note}
+            onListen={listen}
+            onClose={() => { speech.reset(); tutor.reset(); }}
+          />
+        )}
+        </div>
 
         {showTutor && (
           <aside aria-label="Reading tutor" className="w-full xl:w-[300px] xl:shrink-0 rounded-2xl border border-forest/10 bg-white p-4">
@@ -383,35 +502,16 @@ export default function ReaderPage() {
             <SearchUpgrade key={`search-${bookId}`} bookId={bookId} available={book.data?.can_reindex} />
             <Button
               className="mt-4 w-full"
-              disabled={!selection.trim() && mode !== "ask" || tutor.isPending}
+              disabled={(mode === "ask" ? !question.trim() : !selection.trim()) || tutor.isPending}
               onClick={() => tutor.mutate()}
             >
               {tutor.isPending ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <Send size={15} aria-hidden />}
-              {tutor.isPending ? "Thinking…" : `${MODES.find((m) => m.id === mode)?.label ?? "Explain"} ${selection ? "selection" : "from book"}`}
+              {tutor.isPending ? "Thinking…" : `${MODES.find((m) => m.id === mode)?.label ?? "Explain"} ${mode === "ask" ? "from book" : selection ? "selection" : "from book"}`}
             </Button>
 
-            {tutorOut && (
-              <div className="mt-4 rounded-xl bg-sage-soft p-4">
-                <div className="flex items-center justify-between">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-forest">
-                    {tutorOut.mode} · {tutorOut.ai_mode === "mock" ? "mock AI" : "Sarvam 105B"}
-                  </p>
-                  <button
-                    onClick={listen}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-forest px-2.5 py-1.5 text-xs font-medium text-white hover:bg-forest-deep"
-                  >
-                    <Volume2 size={13} aria-hidden /> Listen
-                  </button>
-                </div>
-                <p lang={tutorOut.language} className="mt-2 whitespace-pre-wrap text-base leading-relaxed">{tutorOut.text}</p>
-                {speakNote && <p className="mt-2 text-xs text-charcoal/60">{speakNote}</p>}
-                {tutorOut.source_references.length > 0 && (
-                  <p className="mt-2 text-xs text-charcoal/60">
-                    Sources: {tutorOut.source_references.map((r) => `p.${r.page}`).join(", ")}
-                  </p>
-                )}
-              </div>
-            )}
+            <p className="mt-3 text-xs text-charcoal/60">
+              Your explanation opens in its own panel below the page.
+            </p>
           </aside>
         )}
       </div>

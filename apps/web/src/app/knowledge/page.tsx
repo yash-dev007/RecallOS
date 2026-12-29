@@ -2,11 +2,11 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronLeft, ChevronRight, Loader2, Sparkles, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Loader2, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { relativeDue } from "@/lib/format";
 import { Shell } from "@/components/Shell";
-import { Button, Card, EmptyState, ErrorBanner, Select } from "@/components/ui";
+import { Button, Card, EmptyState, ErrorBanner, LoadingSpinner, Select } from "@/components/ui";
 
 interface Node {
   id: string;
@@ -56,6 +56,46 @@ function Highlight({ text, words }: { text: string; words: string[] }) {
 
 function Source({ node }: { node: Node }) {
   return <span className="block text-xs font-semibold">{node.book_title}{node.page && " · p. " + node.page}</span>;
+}
+
+function KnowledgeSkeleton() {
+  return (
+    <div aria-hidden="true" className="mt-4 space-y-5">
+      <div className="study-card">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="skeleton h-[46px] w-full rounded-xl sm:w-80" />
+          <div className="ml-auto flex items-center gap-2">
+            <div className="skeleton h-10 w-10 rounded-full" />
+            <div className="skeleton h-[46px] w-32 rounded-xl" />
+            <div className="skeleton h-10 w-10 rounded-full" />
+          </div>
+        </div>
+        <div className="graph-map">
+          <div className="rounded-2xl bg-forest p-6">
+            <div className="skeleton-inverse h-3.5 w-32 rounded-full" />
+            <div className="skeleton-inverse mt-5 h-6 w-4/5 rounded-lg" />
+            <div className="skeleton-inverse mt-2 h-6 w-3/5 rounded-lg" />
+            <div className="skeleton-inverse mt-6 h-4 w-28 rounded-full" />
+          </div>
+          <div className="branches">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="rounded-xl border border-forest/15 bg-white p-4 shadow-sm">
+                <div className="skeleton mb-2 h-3.5 w-28 rounded-full" />
+                <div className="skeleton mb-2 h-4 w-4/5 rounded-lg" />
+                <div className="skeleton h-3.5 w-32 rounded-full" />
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="skeleton mb-2 h-4 w-64 max-w-full rounded-full" />
+        <div className="skeleton h-4 w-80 max-w-full rounded-full" />
+      </div>
+      <div className="study-card">
+        <div className="skeleton h-6 w-48 rounded-lg" />
+        <div className="skeleton mt-3 h-4 w-2/3 rounded-full" />
+      </div>
+    </div>
+  );
 }
 
 export default function KnowledgePage() {
@@ -129,7 +169,7 @@ export default function KnowledgePage() {
           </p>
         </div>
         <Button variant="secondary" onClick={() => propose.mutate()} disabled={propose.isPending}>
-          {propose.isPending ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <Sparkles size={16} aria-hidden />}
+          {propose.isPending && <Loader2 size={16} className="animate-spin" aria-hidden />}
           Propose connections
         </Button>
       </div>
@@ -137,6 +177,18 @@ export default function KnowledgePage() {
       {graph.isError && (
         <div className="mt-4">
           <ErrorBanner message="Could not load your knowledge graph." />
+        </div>
+      )}
+      {(propose.isError || patch.isError) && (
+        <div className="mt-4">
+          <ErrorBanner message="Could not update connections. Please try again." />
+        </div>
+      )}
+
+      {graph.isLoading && (
+        <div className="mt-6">
+          <LoadingSpinner label="Loading your knowledge graph…" />
+          <KnowledgeSkeleton />
         </div>
       )}
 
@@ -196,7 +248,6 @@ export default function KnowledgePage() {
           </Card>
           <Card>
             <h3 className="font-semibold">Proposed connections ({pending.length})</h3>
-            {(propose.isError || patch.isError) && <ErrorBanner message="Could not update connections. Please try again." />}
             {!pending.length && <p className="mt-2 text-sm text-charcoal/70">
               {propose.isSuccess ? "No new matches found in these passages." : "Use Propose connections to look for shared terms in your source passages."}
             </p>}

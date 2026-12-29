@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { prepareAuthPayload, readSession } from "./auth";
+import { passwordStrength, prepareAuthPayload, readSession } from "./auth";
 
 describe("prepareAuthPayload", () => {
   it.each([
     { email: "bad@@example.org" }, { email: "bad email@example.org" },
-    { name: "a".repeat(121) }, { password: "📚".repeat(4) },
+    { email: "no-tld@example" }, { name: "a".repeat(121) },
+    { password: "p".repeat(129) },
   ])("rejects invalid registration fields", (invalid) => {
     expect(prepareAuthPayload("register", {
       email: "reader@example.org", password: "example-only", ...invalid,
@@ -34,12 +35,37 @@ describe("prepareAuthPayload", () => {
     expect(res.error).toContain("8 characters");
   });
 
+  it("rejects oversized passwords on login too", () => {
+    const res = prepareAuthPayload("login", {
+      email: "ada@example.com",
+      password: "p".repeat(129),
+    });
+    expect(res.error).toContain("128 characters");
+  });
+
+  it("validates email shape on login and register", () => {
+    for (const mode of ["login", "register"] as const) {
+      const res = prepareAuthPayload(mode, { email: "not-an-email", password: "secret-password" });
+      expect(res.error).toContain("valid email");
+    }
+  });
+
   it("requires non-empty email", () => {
     const res = prepareAuthPayload("login", {
       email: "   ",
       password: "secret",
     });
     expect(res.error).toContain("email");
+  });
+});
+
+describe("passwordStrength", () => {
+  it("rates length, variety and long passphrases", () => {
+    expect(passwordStrength("")).toMatchObject({ score: 0, label: "Too short" });
+    expect(passwordStrength("short")).toMatchObject({ score: 0, label: "Too short" });
+    expect(passwordStrength("onlyletters")).toMatchObject({ score: 1, label: "Weak" });
+    expect(passwordStrength("letters123")).toMatchObject({ score: 2, label: "Good" });
+    expect(passwordStrength("longer-passphrase-42")).toMatchObject({ score: 3, label: "Strong" });
   });
 });
 

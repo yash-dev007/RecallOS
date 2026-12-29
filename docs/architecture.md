@@ -55,6 +55,8 @@ sequenceDiagram
     A-->>B: Show current status
 ```
 
+Files over 4 MB skip the API request body on serverless hosts: the browser asks for a presigned URL, PUTs the PDF directly to object storage, then calls `/books/upload-complete`, where the server downloads and validates it (size limit 100 MB, `%PDF-` signature, duplicate hash) before queueing processing. The active limits come from `GET /api/v1/upload-limits` and are displayed in the Library.
+
 A successful upload means the server accepted the file. In live mode, a partial Vision job or missing page stops indexing. Retrying sends the entire PDF again and may use more credits. In mock mode, a scan can have no searchable text even when the book is ready. Pasted notes bypass PDF processing.
 
 ## What happens when Mira answers?

@@ -161,6 +161,12 @@ def test_full_r1_workflow(client: TestClient):
     assert tutor.json()["text"]
     assert tutor.json()["source_references"] == [{"page": 1}]
 
+    # Public landing sample also falls back to browser TTS in mock mode.
+    sample = client.post("/api/v1/voice/sample", json={"language": "hi-IN"})
+    assert sample.status_code == 200
+    assert sample.json()["mode"] == "browser_tts_fallback"
+    assert sample.json()["language"] == "hi-IN"
+
     # Speak falls back to browser TTS in mock mode.
     speak = client.post(
         "/api/v1/voice/speak",

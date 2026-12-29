@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { BookOpen, Brain, Clock3 } from "lucide-react";
 import { api } from "@/lib/api";
 import { Shell } from "@/components/Shell";
-import { Card, EmptyState, ErrorBanner } from "@/components/ui";
+import { Card, EmptyState, ErrorBanner, LoadingSpinner } from "@/components/ui";
 
 interface ReadingStats {
   total_minutes: number;
@@ -63,6 +63,12 @@ export default function AnalyticsPage() {
         </div>
       )}
 
+      {(reading.isLoading || retention.isLoading) && (
+        <div className="mt-4">
+          <LoadingSpinner label="Loading analytics…" />
+        </div>
+      )}
+
       <div className="mt-6 grid gap-4 lg:grid-cols-2">
         <Card>
           <h2 className="flex items-center gap-2 font-semibold">
@@ -103,9 +109,26 @@ export default function AnalyticsPage() {
                 )}
               </div>
             </>
-          ) : (
-            <p className="mt-3 text-sm text-charcoal/60">Loading…</p>
-          )}
+          ) : reading.isLoading ? (
+            <div aria-hidden="true">
+              <div className="reading-totals mt-5 grid grid-cols-3 gap-2">
+                {[0, 1, 2].map((i) => (
+                  <div key={i} className="flex flex-col items-center">
+                    <div className="skeleton h-8 w-12 rounded-lg" />
+                    <div className="skeleton mt-2 h-3 w-14 rounded-full" />
+                  </div>
+                ))}
+              </div>
+              <div className="mt-5">
+                <div className="skeleton h-4 w-36 rounded-full" />
+                <div className="mt-4 flex h-[140px] items-end gap-3 px-2">
+                  {[45, 80, 35, 95, 60, 70, 50].map((h, i) => (
+                    <div key={i} className="skeleton flex-1 rounded-t-lg" style={{ height: `${h}%` }} />
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : null}
         </Card>
 
         <Card>
@@ -132,9 +155,24 @@ export default function AnalyticsPage() {
                 </p>
               )}
             </>
-          ) : (
-            <p className="mt-3 text-sm text-charcoal/60">Loading…</p>
-          )}
+          ) : retention.isLoading ? (
+            <div aria-hidden="true">
+              <div className="reading-totals mt-5 flex flex-wrap items-baseline gap-2">
+                <div className="skeleton h-9 w-28 rounded-lg" />
+                <div className="skeleton h-4 w-40 rounded-full" />
+              </div>
+              <div className="mt-5 space-y-3">
+                <div className="skeleton h-4 w-32 rounded-full" />
+                {[0, 1, 2, 3].map((i) => (
+                  <div key={i} className="flex items-center gap-3">
+                    <div className="skeleton h-4 w-20 shrink-0 rounded-full" />
+                    <div className="skeleton h-3 flex-1 rounded-full" />
+                    <div className="skeleton h-4 w-8 shrink-0 rounded-full" />
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
         </Card>
       </div>
 

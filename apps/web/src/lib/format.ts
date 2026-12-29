@@ -16,6 +16,16 @@ export const LANGUAGES = [
 
 export type LanguageCode = (typeof LANGUAGES)[number]["code"];
 
+// Bulbul v4 personas offered in onboarding and settings. Empty means the
+// server default (SARVAM_TTS_DEFAULT_SPEAKER, currently aparna_en_edtech).
+export const TTS_VOICES = [
+  { value: "", label: "Aparna — default" },
+  { value: "aparna_en_edtech", label: "Aparna — teaching" },
+  { value: "aparna_en_companion", label: "Aparna — companion" },
+  { value: "aparna_hi_customer", label: "Aparna — Hindi customer" },
+  { value: "aparna_hi_kyc", label: "Aparna — Hindi KYC" },
+] as const;
+
 export function isSupportedLanguage(code: string): code is LanguageCode {
   return LANGUAGES.some((l) => l.code === code);
 }

@@ -61,6 +61,11 @@ class Settings:
         default_factory=lambda: os.getenv("JWT_SECRET", "dev-only-change-me-in-production")
     )
     jwt_ttl_minutes: int = field(default_factory=lambda: int(os.getenv("JWT_TTL_MINUTES", "43200")))
+    # Number of reverse proxies that append to X-Forwarded-For in front of the
+    # API. 0 ignores the header entirely (directly exposed API).
+    trusted_proxy_hops: int = field(
+        default_factory=lambda: int(_clean_env(os.getenv("TRUSTED_PROXY_HOPS", "1")) or "1")
+    )
     ai_provider_mode: str = field(
         default_factory=lambda: _clean_env(os.getenv("AI_PROVIDER_MODE", "mock")).lower()
     )
@@ -138,12 +143,14 @@ class Settings:
             if self.ai_provider_mode == "mock":
                 raise RuntimeError("AI_PROVIDER_MODE=mock is forbidden in production")
             if (
-                not self.jwt_secret.strip()
+                len(self.jwt_secret.strip()) < 32
                 or self.jwt_secret.strip() == "dev-only-change-me-in-production"
             ):
-                raise RuntimeError("Set a private JWT_SECRET in production")
+                raise RuntimeError("Set a private JWT_SECRET (32+ characters) in production")
         if self.ai_provider_mode not in {"mock", "live"}:
             raise RuntimeError(f"Unknown AI_PROVIDER_MODE: {self.ai_provider_mode!r}")
+        if self.trusted_proxy_hops < 0:
+            raise RuntimeError("TRUSTED_PROXY_HOPS must be 0 or greater")
 
     @property
     def cors_origins(self) -> list[str]:

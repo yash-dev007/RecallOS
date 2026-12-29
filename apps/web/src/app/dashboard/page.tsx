@@ -7,7 +7,7 @@ import { api } from "@/lib/api";
 import Image from "next/image";
 import { Shell } from "@/components/Shell";
 import { StudyTour } from "@/components/StudyTour";
-import { Card, ErrorBanner } from "@/components/ui";
+import { Card, ErrorBanner, LoadingSpinner } from "@/components/ui";
 
 interface Overview {
   due_count: number;
@@ -19,6 +19,50 @@ interface Overview {
   goal_minutes: number;
   weak_concepts: { concept: string; lapses: number; book_id: string; title: string; page: number }[];
   book_count: number;
+}
+
+function DashboardSkeleton() {
+  return (
+    <div aria-hidden="true">
+      <section className="study-feature mt-5">
+        <div>
+          <div className="skeleton h-3.5 w-28 rounded-full" />
+          <div className="skeleton mt-5 h-10 w-[88%] max-w-md rounded-xl" />
+          <div className="skeleton mt-3 h-10 w-[64%] max-w-sm rounded-xl" />
+          <div className="skeleton mt-5 h-4 w-full max-w-md rounded-full" />
+          <div className="skeleton mt-2.5 h-4 w-[78%] max-w-sm rounded-full" />
+          <div className="skeleton mt-7 h-12 w-44 rounded-full" />
+        </div>
+        <div className="mx-auto mt-6 w-full max-w-[320px] sm:mt-0">
+          <div className="skeleton aspect-[2/1] w-full rounded-2xl" />
+        </div>
+      </section>
+
+      <div className="overview-stats">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i}>
+            <div className="skeleton h-4 w-24 max-w-full rounded-full" />
+            <div className="skeleton mt-3 h-9 w-16 rounded-lg" />
+            <div className="skeleton mt-2.5 h-3.5 w-28 max-w-full rounded-full" />
+          </div>
+        ))}
+      </div>
+
+      <div className="skeleton mt-8 h-6 w-44 rounded-lg" />
+      <div className="mt-3 grid gap-3 md:grid-cols-2">
+        {[0, 1].map((i) => (
+          <div key={i} className="study-card flex items-center gap-5">
+            <div className="skeleton h-[88px] w-16 shrink-0 rounded-r-lg rounded-l-sm" />
+            <div className="min-w-0 flex-1">
+              <div className="skeleton h-4 w-3/5 rounded-full" />
+              <div className="skeleton mt-2.5 h-3.5 w-2/5 rounded-full" />
+              <div className="skeleton mt-4 h-2 w-full rounded-full" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 export default function DashboardPage() {
@@ -45,7 +89,12 @@ export default function DashboardPage() {
           Open library <ArrowRight size={16} aria-hidden />
         </Link>
       </div>
-      {overview.isLoading && <p role="status" className="mt-4">Loading your progress…</p>}
+      {overview.isLoading && (
+        <div className="mt-4">
+          <LoadingSpinner label="Loading your progress…" />
+          <DashboardSkeleton />
+        </div>
+      )}
       {overview.isError && (
         <div className="mt-6">
           <ErrorBanner message="Could not load your progress. Refresh the page to try again." />

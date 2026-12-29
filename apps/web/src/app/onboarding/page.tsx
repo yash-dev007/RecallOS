@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type UserProfile } from "@/lib/api";
-import { LANGUAGES } from "@/lib/format";
+import { api, formatApiError, type UserProfile } from "@/lib/api";
+import { LANGUAGES, TTS_VOICES } from "@/lib/format";
 import { finishSetup } from "@/lib/tour";
 import { Shell } from "@/components/Shell";
 import { Button, Card, ErrorBanner, Input, Select } from "@/components/ui";
@@ -45,7 +45,7 @@ export default function OnboardingPage() {
       finishSetup(queryClient, saved);
       router.replace("/dashboard");
     },
-    onError: (e) => setError(e instanceof Error ? e.message : "Could not save preferences"),
+    onError: (e) => setError(formatApiError(e, "Could not save preferences")),
   });
 
   return (
@@ -80,12 +80,18 @@ export default function OnboardingPage() {
                 <option key={l.code} value={l.code}>{l.label}</option>
               ))}
             </Select>
-            <Input
-              label="Bulbul voice (optional speaker id)"
-              value={speaker}
-              onChange={(e) => setSpeaker(e.target.value)}
-              placeholder="Leave blank for the model default"
-            />
+            <Select
+              label="Reading voice"
+              value={TTS_VOICES.some((voice) => voice.value === speaker) ? speaker : speaker ? "__custom__" : ""}
+              onChange={(e) => setSpeaker(e.target.value === "__custom__" ? speaker : e.target.value)}
+            >
+              {TTS_VOICES.map((voice) => (
+                <option key={voice.value} value={voice.value}>{voice.label}</option>
+              ))}
+              {speaker && !TTS_VOICES.some((voice) => voice.value === speaker) && (
+                <option value="__custom__">Custom voice ({speaker})</option>
+              )}
+            </Select>
             <Input
               label="Daily reading goal (minutes)"
               type="number"

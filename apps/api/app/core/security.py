@@ -4,6 +4,7 @@ when SUPABASE_JWT_SECRET is configured (same HS256 verification)."""
 from __future__ import annotations
 
 import base64
+import binascii
 import hashlib
 import hmac
 import json
@@ -11,6 +12,7 @@ import secrets
 import time
 
 from fastapi import Depends, HTTPException, Request, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -34,7 +36,7 @@ def verify_password(password: str, stored: str) -> bool:
             "sha256", password.encode(), base64.b64decode(salt_b64), _PBKDF2_ROUNDS
         )
         return hmac.compare_digest(actual, expected)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, binascii.Error):
         return False
 
 
@@ -69,14 +71,26 @@ def create_access_token(user_id: str, email: str) -> str:
 
 def decode_token(token: str, secret: str) -> dict:
     parts = token.split(".")
-    if len(parts) != 3:
+    if len(parts) != 3 or not all(parts):
         raise ValueError("malformed token")
     signing_input = f"{parts[0]}.{parts[1]}"
     if not hmac.compare_digest(_sign(secret, signing_input), parts[2]):
         raise ValueError("bad signature")
-    padded = parts[1] + "=" * (-len(parts[1]) % 4)
-    payload = json.loads(base64.urlsafe_b64decode(padded))
-    if int(payload.get("exp", 0)) <= int(time.time()):
+    try:
+        header = json.loads(base64.urlsafe_b64decode(parts[0] + "=" * (-len(parts[0]) % 4)))
+        payload = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+    except (ValueError, binascii.Error) as exc:
+        raise ValueError("malformed token") from exc
+    if not isinstance(header, dict) or header.get("alg") != "HS256":
+        raise ValueError("unsupported token")
+    if not isinstance(payload, dict):
+        raise ValueError("malformed token")  # noqa: TRY004 - callers catch ValueError
+    exp = payload.get("exp")
+    if (
+        not isinstance(exp, (int, float))
+        or isinstance(exp, bool)
+        or int(exp) <= int(time.time())
+    ):
         raise ValueError("token expired")
     return payload
 
@@ -85,36 +99,63 @@ def token_digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def _unauthorized(detail: str = "Invalid or expired token") -> HTTPException:
+    return HTTPException(
+        status.HTTP_401_UNAUTHORIZED,
+        detail,
+        headers={"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"},
+    )
+
+
 def get_current_user(request: Request, db: Session = Depends(get_db)) -> Profile:
     auth = request.headers.get("Authorization", "")
     if not auth.startswith("Bearer "):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing bearer token")
-    token = auth[7:]
+        raise _unauthorized("Missing bearer token")
+    token = auth[7:].strip()
+    if not token:
+        raise _unauthorized("Missing bearer token")
     settings = get_settings()
     payload: dict | None = None
-    secrets_to_try = [settings.jwt_secret]
+    source = ""
+    candidates = [("local", settings.jwt_secret)]
     if settings.supabase_jwt_secret:
-        secrets_to_try.append(settings.supabase_jwt_secret)
-    for secret in secrets_to_try:
+        candidates.append(("supabase", settings.supabase_jwt_secret))
+    for kind, secret in candidates:
         try:
-            payload = decode_token(token, secret)
-            break
+            decoded = decode_token(token, secret)
         except (ValueError, TypeError, json.JSONDecodeError):
             continue
+        # Supabase's public anon key is signed with the same secret; only
+        # verified authenticated users may provision or access a profile.
+        if kind == "supabase" and decoded.get("role") != "authenticated":
+            continue
+        payload = decoded
+        source = kind
+        break
     if payload is None or db.get(RevokedSession, token_digest(token)):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired token")
+        raise _unauthorized()
     request.state.token_expiry = int(payload["exp"])
-    user_id = str(payload.get("sub", ""))
+    request.state.token = token
+    user_id = payload.get("sub")
+    if not isinstance(user_id, str) or not user_id:
+        raise _unauthorized("Account unavailable")
     user = db.get(Profile, user_id)
-    if not user_id or (user is None and secret == settings.jwt_secret):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Account unavailable")
+    if user is None and source == "local":
+        raise _unauthorized("Account unavailable")
     if user is None:
         # Supabase-issued identity: first login provisions a local profile row.
-        email = str(payload.get("email", ""))
-        if not email:
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token has no identity")
-        user = Profile(id=user_id, email=email)
+        email = payload.get("email")
+        if not isinstance(email, str) or not email.strip():
+            raise _unauthorized("Token has no identity")
+        user = Profile(id=user_id, email=email.strip().lower())
         db.add(user)
-        db.commit()
-        db.refresh(user)
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            user = db.get(Profile, user_id)
+            if user is None:
+                raise _unauthorized("Account unavailable") from None
+        else:
+            db.refresh(user)
     return user
