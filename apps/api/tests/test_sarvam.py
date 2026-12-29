@@ -229,6 +229,7 @@ def test_mayura_keeps_long_sentences(live, monkeypatch):
 
 
 def test_vision_batches_and_orders_pages(live, monkeypatch):
+    monkeypatch.setattr(pdf, "_VISION_WORKERS", 1)
     sizes = []
 
     def respond(request):
@@ -271,8 +272,9 @@ def test_vision_batches_and_orders_pages(live, monkeypatch):
     with TemporaryDirectory() as temp:
         path = Path(temp) / "source.pdf"
         with pymupdf.open() as source:
+            # Blank pages have no text layer, so every page goes to Vision.
             for _ in range(21):
-                source.new_page().insert_text((50, 50), "local text")
+                source.new_page()
             source.save(path)
         doc = pdf.extract_pdf(path, "mr-IN")
     assert sizes == [20, 1]
@@ -304,7 +306,9 @@ def test_dictate_clip_contract(live, monkeypatch):
             200, request=httpx.Request("POST", url), json={"text": "Draft?", "degraded": "timeout"}
         )
 
-    monkeypatch.setattr(httpx, "post", post)
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(client, "_shared_client", lambda: SimpleNamespace(post=post))
     assert live.dictate(b"sample", "question") == ("Draft?", True)
 
 

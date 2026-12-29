@@ -1,8 +1,8 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpen, Brain, Loader2, Search, Trash2, Upload } from "lucide-react";
 import { ApiError, api, apiFetch, type Book, type UserProfile } from "@/lib/api";
 import { Shell } from "@/components/Shell";
@@ -61,6 +61,11 @@ export default function LibraryPage() {
   const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
   const [q, setQ] = useState("");
+  const [debouncedQ, setDebouncedQ] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQ(q), 250);
+    return () => clearTimeout(t);
+  }, [q]);
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const me = useQuery({ queryKey: ["me"], queryFn: () => api.get<UserProfile>("/api/v1/me") });
@@ -81,13 +86,31 @@ export default function LibraryPage() {
     : Math.min(limits.max_upload_mb, limits.direct_upload_threshold_mb);
 
   const books = useQuery<Book[]>({
-    queryKey: ["books", q],
-    queryFn: () => api.get<Book[]>(`/api/v1/books${q ? `?q=${encodeURIComponent(q)}` : ""}`),
-    refetchInterval: (query) => {
-      const data = query.state.data ?? [];
-      return data.some((b) => ["uploaded", "processing", "indexing"].includes(b.status)) ? 3000 : false;
-    },
+    queryKey: debouncedQ ? ["books", debouncedQ] : ["books"],
+    queryFn: ({ signal }) =>
+      api.get<Book[]>(`/api/v1/books${debouncedQ ? `?q=${encodeURIComponent(debouncedQ)}` : ""}`, signal),
+    placeholderData: keepPreviousData,
   });
+
+  // Poll while a book is processing, with backoff and a cap so a wedged job
+  // doesn't hammer the full list every 3s for the life of the page.
+  const pollAttempts = useRef(0);
+  useEffect(() => {
+    const processing = (books.data ?? []).some((b) =>
+      ["uploaded", "processing", "indexing"].includes(b.status),
+    );
+    if (!processing) {
+      pollAttempts.current = 0;
+      return;
+    }
+    if (pollAttempts.current >= 20) return;
+    const delay = Math.min(3000 * 1.5 ** pollAttempts.current, 15000);
+    const t = setTimeout(() => {
+      pollAttempts.current++;
+      void queryClient.invalidateQueries({ queryKey: ["books"] });
+    }, delay);
+    return () => clearTimeout(t);
+  }, [books.data, queryClient]);
 
   async function onUpload(file: File | undefined) {
     if (!file) return;
@@ -146,7 +169,19 @@ export default function LibraryPage() {
 
   const remove = useMutation({
     mutationFn: (id: string) => api.delete(`/api/v1/books/${id}`),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["books"] }),
+    // Optimistic removal: the card disappears immediately; restored on error.
+    onMutate: async (id: string) => {
+      await queryClient.cancelQueries({ queryKey: ["books"] });
+      const previous = queryClient.getQueriesData<Book[]>({ queryKey: ["books"] });
+      queryClient.setQueriesData<Book[]>({ queryKey: ["books"] }, (old) =>
+        old?.filter((b) => b.id !== id),
+      );
+      return { previous };
+    },
+    onError: (_error, _id, context) => {
+      for (const [key, data] of context?.previous ?? []) queryClient.setQueryData(key, data);
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["books"] }),
   });
 
   return (
@@ -221,7 +256,7 @@ export default function LibraryPage() {
                     <p className="line-clamp-2 text-lg font-semibold" title={book.title}>{book.title}</p>
                     <p className="truncate text-sm text-charcoal/60">
                       {book.author || "Unknown author"}
-                      {book.page_count ? ` · ${book.page_count} pages` : ""}
+                      {book.page_count ? ` · ${book.page_count} page${book.page_count === 1 ? "" : "s"}` : ""}
                     </p>
                     <Badge tone={STATUS_TONE[book.status] ?? "amber"}>{book.status.replace("_", " ")}</Badge>
                   </div>
@@ -235,26 +270,39 @@ export default function LibraryPage() {
                   </p>
                 )}
                 <div className="mt-auto flex flex-wrap items-center gap-2 pt-5">
-                  <Link
-                    href={`/reader/${book.id}`}
-                    className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium ${
-                      book.status === "ready"
-                        ? "bg-forest text-white hover:bg-forest-deep"
-                        : "pointer-events-none bg-sage text-charcoal/50"
-                    }`}
-                  >
-                    <BookOpen size={15} aria-hidden /> Read
-                  </Link>
-                  <Link
-                    href={`/learn?bookId=${book.id}`}
-                    className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium ${
-                      book.status === "ready"
-                        ? "bg-sage text-forest-deep hover:bg-sage/70"
-                        : "pointer-events-none bg-sage text-charcoal/50"
-                    }`}
-                  >
-                    <Brain size={15} aria-hidden /> Brain Test
-                  </Link>
+                  {book.status === "ready" ? (
+                    <>
+                      <Link
+                        href={`/reader/${book.id}`}
+                        className="inline-flex items-center gap-2 rounded-lg bg-forest px-3 py-1.5 text-sm font-medium text-white hover:bg-forest-deep"
+                      >
+                        <BookOpen size={15} aria-hidden /> Read
+                      </Link>
+                      <Link
+                        href={`/learn?bookId=${book.id}`}
+                        className="inline-flex items-center gap-2 rounded-lg bg-sage px-3 py-1.5 text-sm font-medium text-forest-deep hover:bg-sage/70"
+                      >
+                        <Brain size={15} aria-hidden /> Brain Test
+                      </Link>
+                    </>
+                  ) : (
+                    <>
+                      <span
+                        aria-disabled="true"
+                        title={book.status === "failed" ? "This book failed to process" : "Still processing — Read and Brain Test unlock when it's ready"}
+                        className="inline-flex cursor-not-allowed items-center gap-2 rounded-lg bg-sage px-3 py-1.5 text-sm font-medium text-charcoal/40"
+                      >
+                        <BookOpen size={15} aria-hidden /> Read
+                      </span>
+                      <span
+                        aria-disabled="true"
+                        title={book.status === "failed" ? "This book failed to process" : "Still processing — Read and Brain Test unlock when it's ready"}
+                        className="inline-flex cursor-not-allowed items-center gap-2 rounded-lg bg-sage px-3 py-1.5 text-sm font-medium text-charcoal/40"
+                      >
+                        <Brain size={15} aria-hidden /> Brain Test
+                      </span>
+                    </>
+                  )}
                   {(book.status === "failed" || book.status === "ocr_required") && (
                     <Button variant="secondary" onClick={() => retry.mutate(book.id)} disabled={retry.isPending}>
                       Retry

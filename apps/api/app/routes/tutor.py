@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import re
 import threading
@@ -504,7 +505,10 @@ async def voice_stream(ws: WebSocket) -> None:
                         continue
                     client = get_sarvam_client()
                     try:
-                        text = client.transcribe(bytes(buffer), "stream.raw", language)
+                        # Sync STT (up to 120s) must not block the event loop.
+                        text = await asyncio.to_thread(
+                            client.transcribe, bytes(buffer), "stream.raw", language
+                        )
                     except SarvamUnavailable:
                         await ws.send_json(
                             {"type": "error", "detail": "Transcription unavailable. Retry."}

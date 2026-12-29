@@ -192,7 +192,7 @@
 .review-list { display: grid; gap: 12px; }
 .review-list .study-card { padding-block: 18px; }
 .reader-tools button[aria-pressed=true] { background: var(--color-sage); color: var(--color-forest); }
-.reader-body .reading-text { margin-inline: auto; max-width: 66ch; font-size: 1.2rem; line-height: 1.9; }
+.reader-body .reading-text { margin-inline: auto; max-width: 66ch; font-size: 1.2rem; line-height: 1.9; white-space: pre-line; }
 .reader-body section { background: #fffefa; }
 .reader-body aside { max-height: 78vh; overflow: auto; }
 .reader-body aside button { min-width: 0; }

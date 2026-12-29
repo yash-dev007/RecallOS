@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import time
+import uuid
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from itertools import combinations
@@ -183,11 +184,22 @@ def create_learning_session(
     )
     if body.chapter_id:
         stmt = stmt.where(DocumentChunk.chapter_id == body.chapter_id)
-    # Sample throughout the selected chapter or book within the existing context budget.
-    ids = list(db.scalars(stmt.with_only_columns(DocumentChunk.id).order_by(DocumentChunk.ordinal)))
-    if len(ids) > 12:
-        ids = [ids[int((i + 0.5) * len(ids) / 12)] for i in range(12)]
-    chunks = list(db.scalars(stmt.where(DocumentChunk.id.in_(ids)).order_by(DocumentChunk.ordinal)))
+    # Sample throughout the selected chapter or book within the existing context
+    # budget, selecting the stride positions in SQL (row_number) instead of
+    # loading every chunk id of a large book into memory.
+    total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+    if total > 12:
+        positions = [int((i + 0.5) * total / 12) + 1 for i in range(12)]
+        rn = func.row_number().over(order_by=DocumentChunk.ordinal).label("rn")
+        ranked = stmt.with_only_columns(DocumentChunk.id, rn).subquery()
+        ids = list(
+            db.scalars(select(ranked.c.id).where(ranked.c.rn.in_(positions)).order_by(ranked.c.rn))
+        )
+        chunks = list(
+            db.scalars(stmt.where(DocumentChunk.id.in_(ids)).order_by(DocumentChunk.ordinal))
+        )
+    else:
+        chunks = list(db.scalars(stmt.order_by(DocumentChunk.ordinal)))
     if not chunks:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
@@ -215,27 +227,59 @@ def create_learning_session(
     from app.core.config import get_settings
 
     session = LearningSession(
+        id=str(uuid.uuid4()),
         user_id=user.id,
         book_id=book.id,
         chapter_id=body.chapter_id,
         question_count=len(grounded),
     )
     db.add(session)
-    db.flush()
+    db.flush()  # questions reference this session; one flush up front orders the rest
 
-    questions: list[LearningQuestion] = []
-    for gq, source_chunk in grounded:
-        # Grade against individual terms but schedule the question only once.
-        concept = get_or_create_concept(
-            db, user.id, book.id, gq.prompt, ", ".join(gq.expected_concepts) or gq.evidence
-        )
-        concept_ids = [concept.id]
-        exists = db.scalar(
-            select(ConceptSource).where(
-                ConceptSource.concept_id == concept.id, ConceptSource.chunk_id == source_chunk.id
+    # Prefetch existing concepts/sources in two queries instead of a
+    # SELECT + flush per question (autoflush is off, so new rows get explicit
+    # ids and everything lands in the single commit below).
+    from app.services.retrieval.embeddings import embed
+
+    normalized_names = [
+        f"{book.id}:{gq.prompt.strip()[:300].lower()}"[:300] for gq, _chunk in grounded
+    ]
+    concepts_by_norm = {
+        c.normalized_name: c
+        for c in db.scalars(
+            select(Concept).where(
+                Concept.user_id == user.id,
+                Concept.normalized_name.in_(normalized_names),
             )
         )
-        if exists is None:
+    }
+    existing_sources = set(
+        db.execute(
+            select(ConceptSource.concept_id, ConceptSource.chunk_id).where(
+                ConceptSource.concept_id.in_([c.id for c in concepts_by_norm.values()]),
+                ConceptSource.chunk_id.in_([chunk.id for _gq, chunk in grounded]),
+            )
+        )
+    ) if concepts_by_norm else set()
+
+    questions: list[LearningQuestion] = []
+    for (gq, source_chunk), normalized in zip(grounded, normalized_names, strict=True):
+        summary = ", ".join(gq.expected_concepts) or gq.evidence
+        concept = concepts_by_norm.get(normalized)
+        if concept is None:
+            concept = Concept(
+                id=str(uuid.uuid4()),
+                user_id=user.id,
+                name=gq.prompt.strip()[:300],
+                normalized_name=normalized,
+                summary=summary,
+                embedding=embed(gq.prompt.strip()[:300]),
+            )
+            db.add(concept)
+            concepts_by_norm[normalized] = concept
+        elif summary and not concept.summary:
+            concept.summary = summary
+        if (concept.id, source_chunk.id) not in existing_sources:
             db.add(
                 ConceptSource(
                     concept_id=concept.id,
@@ -244,14 +288,16 @@ def create_learning_session(
                     evidence=gq.evidence,
                 )
             )
+            existing_sources.add((concept.id, source_chunk.id))
         question = LearningQuestion(
+            id=str(uuid.uuid4()),
             session_id=session.id,
             book_id=book.id,
             chapter_id=body.chapter_id,
             prompt=gq.prompt,
             question_type=gq.question_type,
             expected_concepts=gq.expected_concepts,
-            concept_ids=concept_ids,
+            concept_ids=[concept.id],
             rubric={**RUBRIC, "evidence": gq.evidence},
             source_refs=[source_chunk.page_start],
             difficulty=gq.difficulty,
@@ -260,9 +306,7 @@ def create_learning_session(
             else get_settings().sarvam_llm_model,
         )
         db.add(question)
-        db.flush()
-        for cid in concept_ids:
-            db.add(QuestionConcept(question_id=question.id, concept_id=cid))
+        db.add(QuestionConcept(question_id=question.id, concept_id=concept.id))
         questions.append(question)
     db.commit()
     return session_out(session, questions)
@@ -455,6 +499,9 @@ def submit_answer(
         evaluation.next_action == "ask_follow_up"
         and evaluation.missing_concepts
         and parent_id is None
+        # Overall latency budget: don't chain a second multi-call generation
+        # onto an already-slow evaluation.
+        and time.monotonic() - started < 60
     ):
         follow_up_out = _create_follow_up(db, question, evaluation.missing_concepts, answer_text)
         if follow_up_out is not None:
@@ -560,13 +607,15 @@ def due_concepts(
     db: Session = Depends(get_db),
 ) -> dict:
     now = datetime.now(UTC)
-    rows = db.execute(
-        select(RevisionSchedule, Concept)
-        .outerjoin(Concept, Concept.id == RevisionSchedule.concept_id)
-        .where(RevisionSchedule.user_id == user.id)
-        .order_by(RevisionSchedule.next_review_at)
+    rows = list(
+        db.execute(
+            select(RevisionSchedule, Concept)
+            .outerjoin(Concept, Concept.id == RevisionSchedule.concept_id)
+            .where(RevisionSchedule.user_id == user.id)
+            .order_by(RevisionSchedule.next_review_at)
+        )
     )
-    cards = study_cards(db, user.id)
+    cards = study_cards(db, user.id, [row.concept_id for row, _concept in rows])
     overdue, due_today, upcoming = [], [], []
     for row, concept in rows:
         nxt = row.next_review_at
@@ -618,13 +667,15 @@ def memory_history(
     user: Profile = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[dict]:
-    rows = db.scalars(
-        select(RevisionHistory)
-        .where(RevisionHistory.user_id == user.id)
-        .order_by(RevisionHistory.created_at.desc())
-        .limit(100)
+    rows = list(
+        db.scalars(
+            select(RevisionHistory)
+            .where(RevisionHistory.user_id == user.id)
+            .order_by(RevisionHistory.created_at.desc())
+            .limit(100)
+        )
     )
-    cards = study_cards(db, user.id)
+    cards = study_cards(db, user.id, list({r.concept_id for r in rows}))
     out = []
     for r in rows:
         out.append(
@@ -816,7 +867,12 @@ def knowledge_graph(
                 "next_review_at": sched.next_review_at.isoformat() if sched else None,
             }
         )
-    rels = db.scalars(select(ConceptRelationship).where(ConceptRelationship.user_id == user.id))
+    rels = db.scalars(
+        select(ConceptRelationship).where(
+            ConceptRelationship.user_id == user.id,
+            ConceptRelationship.status.in_(["accepted", "proposed"]),
+        )
+    )
     edges = [
         {
             "id": r.id,
@@ -828,7 +884,7 @@ def knowledge_graph(
             "status": r.status,
         }
         for r in rels
-        if r.status in {"accepted", "proposed"} and (proof := verified_evidence(r, cards))
+        if (proof := verified_evidence(r, cards))
     ]
     return {"nodes": nodes, "edges": edges}
 
@@ -949,7 +1005,9 @@ def patch_relationship(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Relationship not found")
     if body.status not in {"accepted", "rejected"}:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "status must be accepted or rejected")
-    if body.status == "accepted" and not valid_link(rel, study_cards(db, user.id)):
+    if body.status == "accepted" and not valid_link(
+        rel, study_cards(db, user.id, [rel.from_concept_id, rel.to_concept_id])
+    ):
         raise HTTPException(
             status.HTTP_409_CONFLICT, "The source passages no longer support this link."
         )
@@ -1026,7 +1084,9 @@ def dashboard_overview(
         .limit(5)
     )
     weak_rows = list(weak_rows)
-    cards = study_cards(db, user.id) if weak_rows else {}
+    cards = (
+        study_cards(db, user.id, [r.concept_id for r in weak_rows]) if weak_rows else {}
+    )
     for row in weak_rows:
         if row.concept_id in cards:
             card = cards[row.concept_id]
@@ -1059,6 +1119,32 @@ def reading_statistics(
     db: Session = Depends(get_db),
 ) -> dict:
     zone = learner_zone(user)
+    is_pg = db.get_bind().dialect.name == "postgresql"
+    if is_pg:
+        # Aggregate in SQL (timezone-aware grouping on Postgres).
+        day_expr = func.date(func.timezone(str(zone), ReadingSession.started_at))
+        count, pages, total_minutes = db.execute(
+            select(
+                func.count(),
+                func.coalesce(func.sum(ReadingSession.pages_read), 0),
+                func.coalesce(func.sum(ReadingSession.minutes), 0.0),
+            ).where(ReadingSession.user_id == user.id)
+        ).one()
+        by_day = [
+            {"day": str(day), "minutes": round(minutes or 0.0, 1)}
+            for day, minutes in db.execute(
+                select(day_expr, func.sum(ReadingSession.minutes))
+                .where(ReadingSession.user_id == user.id)
+                .group_by(day_expr)
+                .order_by(day_expr)
+            )
+        ]
+        return {
+            "total_minutes": round(float(total_minutes), 1),
+            "total_pages": int(pages),
+            "sessions": int(count),
+            "by_day": by_day,
+        }
     sessions = db.execute(
         select(ReadingSession.started_at, ReadingSession.minutes, ReadingSession.pages_read).where(
             ReadingSession.user_id == user.id
@@ -1085,29 +1171,35 @@ def retention_statistics(
     user: Profile = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    answers = list(
-        db.scalars(
-            select(LearningAnswer)
-            .where(
-                LearningAnswer.session_id.in_(
-                    select(LearningSession.id).where(LearningSession.user_id == user.id)
-                )
-            )
-            .order_by(LearningAnswer.created_at)
+    from sqlalchemy import case
+
+    def _band(lo: float, hi: float):
+        return func.coalesce(
+            func.sum(case(((LearningAnswer.score >= lo) & (LearningAnswer.score < hi), 1), else_=0)),
+            0,
         )
+
+    user_answers = LearningAnswer.session_id.in_(
+        select(LearningSession.id).where(LearningSession.user_id == user.id)
     )
-    bands = {"0-39": 0, "40-59": 0, "60-74": 0, "75-89": 0, "90-100": 0}
-    for a in answers:
-        if a.score < 40:
-            bands["0-39"] += 1
-        elif a.score < 60:
-            bands["40-59"] += 1
-        elif a.score < 75:
-            bands["60-74"] += 1
-        elif a.score < 90:
-            bands["75-89"] += 1
-        else:
-            bands["90-100"] += 1
+    total, avg, b0, b1, b2, b3, b4 = db.execute(
+        select(
+            func.count(),
+            func.avg(LearningAnswer.score),
+            _band(0, 40),
+            _band(40, 60),
+            _band(60, 75),
+            _band(75, 90),
+            _band(90, 101),
+        ).where(user_answers)
+    ).one()
+    bands = {
+        "0-39": int(b0),
+        "40-59": int(b1),
+        "60-74": int(b2),
+        "75-89": int(b3),
+        "90-100": int(b4),
+    }
     history = list(
         db.scalars(
             select(RevisionHistory)
@@ -1117,11 +1209,9 @@ def retention_statistics(
         )
     )
     return {
-        "answers": len(answers),
+        "answers": int(total),
         "score_bands": bands,
-        "average_score": round(sum(a.score for a in answers) / len(answers), 1)
-        if answers
-        else None,
+        "average_score": round(float(avg), 1) if total else None,
         "recent_reviews": [
             {
                 "score": h.score,

@@ -52,7 +52,9 @@ def review(state: MemoryState, score: float, now: datetime | None = None) -> Rev
 
     if quality < 3:
         repetitions = 0
-        interval = 1.0
+        # A lapse must resurface much sooner than a first success (also 1 day
+        # below): 10 minutes, so failed items return the same study session.
+        interval = 10 / (24 * 60)
         lapses = state.lapses + 1
     else:
         repetitions = state.repetitions + 1

@@ -75,11 +75,18 @@ export function useRecorder(onTranscribed: (transcript: string, blob: Blob) => P
       analyser.fftSize = 512;
       source.connect(analyser);
       const data = new Uint8Array(analyser.frequencyBinCount);
+      let lastMeterAt = 0;
       const tick = () => {
         analyser.getByteTimeDomainData(data);
-        let sum = 0;
-        for (const v of data) sum += Math.abs(v - 128);
-        setAmplitude(Math.min(1, sum / (data.length * 40)));
+        // Throttle state updates to ~10fps: at 60fps this re-rendered the
+        // whole host page every frame during voice answers.
+        const now = performance.now();
+        if (now - lastMeterAt >= 100) {
+          lastMeterAt = now;
+          let sum = 0;
+          for (const v of data) sum += Math.abs(v - 128);
+          setAmplitude(Math.min(1, sum / (data.length * 40)));
+        }
         rafRef.current = requestAnimationFrame(tick);
       };
       tick();

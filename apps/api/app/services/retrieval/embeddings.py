@@ -12,12 +12,14 @@ import hashlib
 import itertools
 import math
 import re
+import threading
 
 from app.core.config import get_settings
 
 _TOKEN = re.compile(r"[a-z0-9][a-z0-9\-']*|[^\sa-z0-9]", re.IGNORECASE)
 _model = None
 _model_failed = False
+_model_lock = threading.Lock()
 
 
 def tokenize(text: str) -> list[str]:
@@ -28,28 +30,39 @@ def _load_model():
     global _model, _model_failed
     if _model is not None or _model_failed:
         return _model
-    try:
-        from sentence_transformers import SentenceTransformer  # type: ignore
+    with _model_lock:  # concurrent first calls must not double-load the model
+        if _model is not None or _model_failed:
+            return _model
+        try:
+            from sentence_transformers import SentenceTransformer  # type: ignore
 
-        _model = SentenceTransformer(get_settings().embedding_model)
-    except Exception:  # pragma: no cover - depends on optional install
-        _model_failed = True
-    return _model
+            _model = SentenceTransformer(get_settings().embedding_model)
+        except Exception:  # pragma: no cover - depends on optional install
+            _model_failed = True
+        return _model
+
+
+def _model_vec(vec) -> list[float]:
+    out = [float(x) for x in vec]
+    out = (out + [0.0] * get_settings().embedding_dim)[: get_settings().embedding_dim]
+    return _normalize(out)
 
 
 def embed(text: str) -> list[float]:
     model = _load_model()
     if model is not None:
-        vec = model.encode([text], normalize_embeddings=True)[0]
-        out = [float(x) for x in vec]
-        out = (out + [0.0] * get_settings().embedding_dim)[: get_settings().embedding_dim]
-        return _normalize(out)
+        return _model_vec(model.encode([text], normalize_embeddings=True)[0])
     return _hash_embed(text)
 
 
 def passage_vectors(texts: list[str]) -> list[list[float]]:
     if get_settings().is_mock_ai:
-        return [embed(text) for text in texts]
+        model = _load_model()
+        if model is not None:  # one batched forward pass instead of one per text
+            return [
+                _model_vec(vec) for vec in model.encode(texts, normalize_embeddings=True)
+            ] if texts else []
+        return [_hash_embed(text) for text in texts]
     from app.services.sarvam.client import get_sarvam_client
 
     return get_sarvam_client().embeddings(texts)

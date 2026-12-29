@@ -90,6 +90,15 @@ class Settings:
     )
     supabase_url: str = field(default_factory=lambda: os.getenv("SUPABASE_URL", ""))
     supabase_jwt_secret: str = field(default_factory=lambda: os.getenv("SUPABASE_JWT_SECRET", ""))
+    # SMTP for transactional mail (email verification). Disabled unless set.
+    smtp_host: str = field(default_factory=lambda: _clean_env(os.getenv("SMTP_HOST", "")))
+    smtp_port: int = field(default_factory=lambda: int(_clean_env(os.getenv("SMTP_PORT", "587")) or "587"))
+    smtp_username: str = field(default_factory=lambda: _clean_env(os.getenv("SMTP_USERNAME", "")))
+    smtp_password: str = field(default_factory=lambda: os.getenv("SMTP_PASSWORD", ""))
+    smtp_from: str = field(default_factory=lambda: _clean_env(os.getenv("SMTP_FROM", "")))
+    smtp_tls: bool = field(
+        default_factory=lambda: _clean_env(os.getenv("SMTP_TLS", "true")).lower() != "false"
+    )
     # Neon Object Storage (S3-compatible, path-style) for direct browser uploads.
     aws_access_key_id: str = field(
         default_factory=lambda: _clean_env(os.getenv("AWS_ACCESS_KEY_ID", ""))
@@ -161,6 +170,10 @@ class Settings:
     @property
     def is_mock_ai(self) -> bool:
         return self.ai_provider_mode == "mock"
+
+    @property
+    def email_enabled(self) -> bool:
+        return bool(self.smtp_host and self.smtp_from)
 
 
 @lru_cache

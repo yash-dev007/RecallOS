@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, AudioLines, BookOpen, CalendarClock, Check, ChevronDown, FileText, Languages, Loader2, Mic, Play, RotateCcw, Square, X } from "lucide-react";
 import { getActiveSectionIndex } from "@/lib/scroll";
-import { fetchSampleSpeech, type SampleSpeech } from "@/lib/api";
+import { fetchSampleSpeech } from "@/lib/api";
 
 const samples = [
   { code: "en", label: "English", text: "Whales breathe air through a blowhole on top of their head. Like us, they have lungs, so they need to come up for air." },
@@ -74,7 +74,6 @@ function Narration({ sample }: { sample: typeof samples[number] }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioUrlRef = useRef<string | null>(null);
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
-  const speechRef = useRef<Promise<SampleSpeech> | null>(null);
   const requestRef = useRef(0);
   const [playing, setPlaying] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -101,26 +100,16 @@ function Narration({ sample }: { sample: typeof samples[number] }) {
     setPlaying(false);
   }
 
-  // Prefetch so the first click can call audio.play() inside the user gesture.
+  // Fetch lazily on first click (fetchSampleSpeech caches the blob per
+  // language, so replays are free); only clean up playback on unmount.
   useEffect(() => {
-    const request = fetchSampleSpeech(language);
-    speechRef.current = request;
-    request.catch(() => {
-      if (speechRef.current === request) speechRef.current = null;
-    });
     return () => {
       requestRef.current++;
-      speechRef.current = null;
       releaseAudio();
-      request
-        .then(speech => {
-          if (speech.audioUrl) URL.revokeObjectURL(speech.audioUrl);
-        })
-        .catch(() => {});
     };
     // releaseAudio only touches refs and the DOM.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [language]);
+  }, []);
 
   useEffect(() => {
     if (!playing && !unavailable) return;
@@ -158,12 +147,11 @@ function Narration({ sample }: { sample: typeof samples[number] }) {
     const id = ++requestRef.current;
     setLoading(true);
     try {
-      const speech = await (speechRef.current ?? fetchSampleSpeech(language));
+      const speech = await fetchSampleSpeech(language);
       if (requestRef.current !== id) {
         if (speech.audioUrl) URL.revokeObjectURL(speech.audioUrl);
         return;
       }
-      speechRef.current = null;
       if (speech.mode === "browser_tts_fallback" || !speech.audioUrl) {
         const synth = window.speechSynthesis;
         if (!synth) {
@@ -201,7 +189,6 @@ function Narration({ sample }: { sample: typeof samples[number] }) {
       await audio.play();
     } catch {
       if (requestRef.current === id) {
-        speechRef.current = null;
         setPlaying(false);
         setUnavailable(true);
       }
@@ -212,14 +199,14 @@ function Narration({ sample }: { sample: typeof samples[number] }) {
 
   return (
     <>
-      <button type="button" className="listen" onClick={toggle} disabled={loading} aria-busy={loading} aria-label={unavailable ? "Close transcript" : playing ? "Stop narration" : "Play sample lesson"}>
+      <button type="button" className="listen" onClick={toggle} disabled={loading} aria-busy={loading} aria-pressed={playing} aria-label={unavailable ? "Close transcript" : playing ? "Stop narration" : "Play sample lesson"}>
         {unavailable
-          ? <X size={18} />
+          ? <><X size={18} /> Close</>
           : loading
-            ? <Loader2 size={18} className="animate-spin" aria-hidden />
+            ? <><Loader2 size={18} className="animate-spin" aria-hidden /> Loading…</>
             : playing
-              ? <Square size={15} fill="currentColor" />
-              : <Play size={17} fill="currentColor" />}
+              ? <><Square size={15} fill="currentColor" /> Stop</>
+              : <><Play size={17} fill="currentColor" /> Listen</>}
       </button>
       <div className="sample-track">
         <span>How whales breathe</span>
@@ -300,7 +287,7 @@ export function LessonExample({ signedIn }: { signedIn: boolean }) {
           </div>
         </div>
         <figure>
-          <Image src="/whale.webp" alt="A humpback whale leaps from the waves on the pages of an open book" width={1402} height={1122} priority unoptimized />
+          <Image src="/whale.webp" alt="A humpback whale leaps from the waves on the pages of an open book" width={1402} height={1122} priority sizes="(max-width: 900px) 100vw, 1200px" />
           <figcaption className="player">
             <Narration key={sample.code} sample={sample} />
             <LanguageSelect label="Sample audio language" value={sample.code} onSelect={i => setSample(samples[i])} />
@@ -339,7 +326,7 @@ export function LessonExample({ signedIn }: { signedIn: boolean }) {
                     <div className="source">
                       <div className="cover">
                         Marine Biology
-                        <Image src="/whale.webp" alt="" width={160} height={128} unoptimized />
+                        <Image src="/whale.webp" alt="" width={160} height={128} sizes="160px" />
                       </div>
                       <div>
                         <p className="text-sm text-charcoal/70">Marine Biology.pdf</p>
@@ -379,7 +366,7 @@ export function LessonExample({ signedIn }: { signedIn: boolean }) {
                       <div className="revision">
                         <CalendarClock size={22} aria-hidden />
                         <div><strong>{answer === undefined ? "Your next review" : answer === 1 ? "Review later" : "Review sooner"}</strong>
-                          <p>{answer === undefined ? "Try the question to see how your answer changes the timing." : answer === 1 ? "You recalled the role of the lungs, so you can wait longer before practicing this idea again." : "Practice the difference between lungs and gills again while the explanation is fresh."}</p>
+                          <p>{answer === undefined ? "Try the question to see how your answer changes the timing in this demo." : answer === 1 ? "Demo result: you recalled the role of the lungs, so in the app this would be scheduled further out." : "Demo result: in the app, this would come back sooner in Daily Revision."}</p>
                         </div>
                       </div>
                     </div>

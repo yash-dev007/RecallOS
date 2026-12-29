@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
+from bisect import bisect_right
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -13,6 +16,14 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.models import Book, BookChapter, BookPage, DocumentChunk, ProcessingJob
 from app.services.retrieval.embeddings import passage_vectors
+
+logger = logging.getLogger(__name__)
+
+_VISION_BATCH_PAGES = 20
+_VISION_WORKERS = 4
+# Pages with at least this much embedded text skip Vision OCR (same threshold
+# the needs_ocr flag uses); only blank/scanned-looking pages are sent there.
+_MIN_LOCAL_TEXT_CHARS = 40
 
 _CHAPTER_RE = re.compile(
     r"^\s*(chapter\s+\d+|part\s+\d+|section\s+\d+)\b.*$", re.IGNORECASE | re.MULTILINE
@@ -32,7 +43,11 @@ class ExtractedDoc:
     toc: list[tuple[int, str, int]]  # (level, title, page 1-based)
 
 
-def extract_pdf(path: Path, language: str = "en-IN") -> ExtractedDoc:
+def extract_pdf(path: Path, language: str = "en-IN", on_progress=None) -> ExtractedDoc:
+    """Extract page text. In live mode pages with an embedded text layer are
+    read locally (seconds); only blank/scanned-looking pages go to Sarvam
+    Vision, in parallel batches. `on_progress(pages_done)` fires as batches
+    complete so a long book shows movement instead of a frozen spinner."""
     import pymupdf as fitz
 
     settings = get_settings()
@@ -45,23 +60,56 @@ def extract_pdf(path: Path, language: str = "en-IN") -> ExtractedDoc:
             )
         if not doc.is_pdf or not doc.page_count:
             raise ValueError("Upload a PDF with at least one page.")
+        local_texts = [page.get_text("text").strip() for page in doc]
         if settings.is_mock_ai:
-            texts = [page.get_text("text").strip() for page in doc]
+            texts = local_texts
         else:
             from app.services.sarvam.client import SarvamUnavailable, get_sarvam_client
 
-            texts = []
-            for start in range(0, doc.page_count, 20):
-                with fitz.open() as batch:
-                    batch.insert_pdf(
-                        doc, from_page=start, to_page=min(start + 19, doc.page_count - 1)
-                    )
-                    data = batch.tobytes(garbage=3, deflate=True)
+            texts = list(local_texts)
+            deficient = [i for i, t in enumerate(local_texts) if len(t) < _MIN_LOCAL_TEXT_CHARS]
+            if deficient:
+                logger.info(
+                    "extract_pdf: %d/%d pages need Vision OCR", len(deficient), doc.page_count
+                )
+                batches = [
+                    deficient[i : i + _VISION_BATCH_PAGES]
+                    for i in range(0, len(deficient), _VISION_BATCH_PAGES)
+                ]
+
+                # Build batch PDFs here (a shared PyMuPDF doc is not thread-safe);
+                # only the Vision network calls run in parallel below.
+                payloads = []
+                for indices in batches:
+                    with fitz.open() as batch:
+                        for page_no in indices:
+                            batch.insert_pdf(doc, from_page=page_no, to_page=page_no)
+                        data = batch.tobytes(garbage=3, deflate=True)
                     if len(data) > 100 * 1024 * 1024:
-                        raise ValueError("PDF batch exceeds Vision's 100 MiB limit. Split the PDF.")
-                    texts.extend(
-                        get_sarvam_client().parse_document(data, language, batch.page_count)
-                    )
+                        raise ValueError(
+                            "PDF batch exceeds Vision's 100 MiB limit. Split the PDF."
+                        )
+                    payloads.append((indices, data))
+
+                client = get_sarvam_client()
+                done = doc.page_count - len(deficient)
+                with ThreadPoolExecutor(max_workers=_VISION_WORKERS) as pool:
+                    futures = {
+                        pool.submit(client.parse_document, data, language, len(indices)): indices
+                        for indices, data in payloads
+                    }
+                    for future in as_completed(futures):
+                        indices = futures[future]
+                        for page_no, text in zip(indices, future.result(), strict=True):
+                            texts[page_no] = text
+                        done += len(indices)
+                        logger.info(
+                            "Vision batch done: %d/%d pages extracted", done, doc.page_count
+                        )
+                        if on_progress:
+                            on_progress(done)
+            elif on_progress:
+                on_progress(doc.page_count)
             if not any(texts):
                 raise SarvamUnavailable("Vision found no readable text. Check the PDF and retry.")
         pages = list(enumerate(texts, 1))
@@ -115,7 +163,10 @@ def detect_chapters(doc: ExtractedDoc) -> list[tuple[str, int, int]]:
             out.append((title, page, max(page, end)))
         return out
 
-    # Fallback: page-range sections of ~20 pages.
+    # Fallback: page-range sections of ~20 pages. A book that fits in one
+    # section gets its real title instead of a fake "Pages 1–6" chapter.
+    if total <= 20:
+        return [(doc.title.strip() if doc.title and doc.title.strip() else "Complete text", 1, total)]
     sections = []
     start = 1
     while start <= total:
@@ -146,7 +197,19 @@ def process_book(db: Session, book: Book, job: ProcessingJob | None = None) -> B
     book.status = "processing"
     db.commit()
     try:
-        doc = extract_pdf(_local_pdf_path(book), book.language)
+
+        def _progress(done_pages: int) -> None:
+            # Fresh session: Vision batches report from worker threads, and
+            # the UI polls page_count to show extraction is moving.
+            from app.db.session import SessionLocal
+
+            with SessionLocal() as progress_db:
+                progress_db.execute(
+                    update(Book).where(Book.id == book.id).values(page_count=done_pages)
+                )
+                progress_db.commit()
+
+        doc = extract_pdf(_local_pdf_path(book), book.language, on_progress=_progress)
         pieces = [
             (page, piece)
             for page, text in doc.pages
@@ -158,13 +221,12 @@ def process_book(db: Session, book: Book, job: ProcessingJob | None = None) -> B
         book.page_count = doc.page_count
 
         chapters = detect_chapters(doc)
+        chapter_starts = [s for _t, s, _e in chapters]
 
         def chapter_for(page: int) -> int:
-            idx = 0
-            for i, (_t, s, e) in enumerate(chapters):
-                if s <= page <= e:
-                    idx = i
-            return idx
+            # Chapters are sorted, non-overlapping ranges: bisect on starts
+            # instead of linearly scanning per page/piece.
+            return max(0, bisect_right(chapter_starts, page) - 1)
 
         chapter_rows = [
             BookChapter(book_id=book.id, title=t, ordinal=i, start_page=s, end_page=e)
@@ -174,10 +236,11 @@ def process_book(db: Session, book: Book, job: ProcessingJob | None = None) -> B
         db.flush()
 
         word_total = 0
+        page_rows = []
         for page_no, text in doc.pages:
             needs_ocr = settings.is_mock_ai and len(text.strip()) < 40
             word_total += len(text.split())
-            db.add(
+            page_rows.append(
                 BookPage(
                     book_id=book.id,
                     page_number=page_no,
@@ -186,23 +249,25 @@ def process_book(db: Session, book: Book, job: ProcessingJob | None = None) -> B
                     needs_ocr=needs_ocr,
                 )
             )
+        db.add_all(page_rows)
         book.word_count = word_total
 
         book.status = "indexing"
-        for ordinal, ((page, piece), vector) in enumerate(zip(pieces, vectors, strict=True)):
-            db.add(
-                DocumentChunk(
-                    book_id=book.id,
-                    chapter_id=chapter_rows[chapter_for(page)].id,
-                    owner_id=book.owner_id,
-                    page_start=page,
-                    page_end=page,
-                    text=piece,
-                    embedding=vector,
-                    token_count=len(piece.split()),
-                    ordinal=ordinal,
-                )
+        db.add_all(
+            DocumentChunk(
+                book_id=book.id,
+                chapter_id=chapter_rows[chapter_for(page)].id,
+                owner_id=book.owner_id,
+                page_start=page,
+                page_end=page,
+                text=piece,
+                embedding=vector,
+                # chunk_text joins words with single spaces, so spaces+1 is exact.
+                token_count=piece.count(" ") + 1 if piece else 0,
+                ordinal=ordinal,
             )
+            for ordinal, ((page, piece), vector) in enumerate(zip(pieces, vectors, strict=True))
+        )
         book.status = "ready"
         book.error_message = ""
         if job is not None:
@@ -212,9 +277,16 @@ def process_book(db: Session, book: Book, job: ProcessingJob | None = None) -> B
     except Exception as exc:
         db.rollback()
         book.status = "failed"
+        # Plain RuntimeError here is a library failure (e.g. PyMuPDF "Failed
+        # to open file 'data\books\...pdf'") — never surface internal paths.
+        # SarvamUnavailable is a RuntimeError subclass with safe messages.
+        from app.services.sarvam.client import SarvamUnavailable
+
         book.error_message = (
             str(exc)[:500]
-            if isinstance(exc, (ValueError, RuntimeError))
+            if isinstance(exc, (ValueError, SarvamUnavailable))
+            else "This PDF could not be read. It may be truncated or corrupt — please upload a fresh copy."
+            if type(exc) is RuntimeError
             else "PDF processing failed. Check the file and retry."
         )
         if job is not None:

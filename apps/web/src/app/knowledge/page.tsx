@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronLeft, ChevronRight, Loader2, X } from "lucide-react";
 import { api } from "@/lib/api";
@@ -47,8 +47,14 @@ function connection(edge: Edge) {
 }
 
 function Highlight({ text, words }: { text: string; words: string[] }) {
-  if (!words.length) return text;
-  const pattern = new RegExp("(" + words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")", "gi");
+  const wordsKey = words.join("\u0000");
+  const pattern = useMemo(
+    () => (words.length
+      ? new RegExp("(" + words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")", "gi")
+      : null),
+    [wordsKey], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  if (!pattern) return text;
   return text.split(pattern).map((part, i) => i % 2
     ? <mark key={i} className="rounded bg-amber-100 px-0.5 text-amber-950">{part}</mark>
     : part);
@@ -121,8 +127,11 @@ export default function KnowledgePage() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["knowledge"] }),
   });
 
-  const nodes = graph.data?.nodes ?? [];
-  const edges = graph.data?.edges ?? [];
+  // All derived graph state memoized: prev/next clicks re-render constantly.
+  const { nodes, byId, books, current, book, index, related, matches, pending } =
+    useMemo(() => {
+      const nodes = graph.data?.nodes ?? [];
+      const edges = graph.data?.edges ?? [];
   const byId = new Map(nodes.map(n => [n.id, n]));
   const books = new Map(nodes.map(n => [n.book_id, n.book_title]));
   const firstLink = edges.find(e => e.evidence.library_phrase) ?? edges.filter(e => Array.isArray(e.evidence.terms))
@@ -157,7 +166,9 @@ export default function KnowledgePage() {
     seen.add(label(node));
     related.set(node, node.page === current.page ? "Same page" : node.page! < current.page! ? "Earlier in this book" : "Later in this book");
   }
-  const pending = edges.filter(e => e.status === "proposed" && byId.has(e.source) && byId.has(e.target));
+      const pending = edges.filter(e => e.status === "proposed" && byId.has(e.source) && byId.has(e.target));
+      return { nodes, byId, books, current, book, index, related, matches, pending };
+    }, [graph.data, selected]);
 
   return (
     <Shell>
@@ -251,7 +262,7 @@ export default function KnowledgePage() {
             {!pending.length && <p className="mt-2 text-sm text-charcoal/70">
               {propose.isSuccess ? "No new matches found in these passages." : "Use Propose connections to look for shared terms in your source passages."}
             </p>}
-            {pending.map(e => (
+            {pending.slice(0, 25).map(e => (
               <div key={e.id} className="mt-4 border-t border-forest/10 pt-4">
                 <p className="font-medium text-forest">{connection(e)}</p>
                 <div className="my-3 grid gap-3 md:grid-cols-2">
@@ -267,6 +278,11 @@ export default function KnowledgePage() {
                 </div>
               </div>
             ))}
+            {pending.length > 25 && (
+              <p className="mt-4 text-sm text-charcoal/70">
+                Showing 25 of {pending.length} proposed connections. Accept or reject some to see the rest.
+              </p>
+            )}
           </Card>
         </div>
       ) : null}

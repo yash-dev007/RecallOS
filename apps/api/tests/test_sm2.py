@@ -22,10 +22,13 @@ def test_first_successes_interval_1_then_6():
     assert r2.next_review_at == NOW + timedelta(days=6)
 
 
-def test_failure_resets_and_schedules_tomorrow():
+def test_failure_resets_and_resurfaces_soon():
     r = review(MemoryState(repetitions=4, interval_days=30), 30, NOW)
     assert r.quality == 1
-    assert r.repetitions == 0 and r.interval_days == 1 and r.lapses == 1
+    assert r.repetitions == 0 and r.lapses == 1
+    # Sooner than a first success (1 day): failed items return within minutes.
+    assert r.interval_days < 1
+    assert r.next_review_at == NOW + timedelta(minutes=10)
 
 
 def test_ease_factor_floor():

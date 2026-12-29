@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, CheckCircle2, Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
@@ -102,9 +102,17 @@ export default function RevisionPage() {
     queryFn: () => api.get<HistoryItem[]>("/api/v1/memory/history"),
   });
 
-  const recent = history.data?.filter((item, i, all) =>
-    all.findIndex(h => h.concept.book_title === item.concept.book_title && h.concept.name === item.concept.name) === i
-  ).slice(0, 10);
+  // Single-pass Map dedupe (was O(n²) findIndex per render, incl. per keystroke).
+  const recent = useMemo(() => {
+    if (!history.data) return undefined;
+    const byKey = new Map<string, HistoryItem>();
+    for (const item of history.data) {
+      const key = `${item.concept.book_title}\u0000${item.concept.name}`;
+      if (!byKey.has(key)) byKey.set(key, item);
+      if (byKey.size >= 10) break;
+    }
+    return [...byKey.values()];
+  }, [history.data]);
 
   const review = useMutation({
     mutationFn: () =>

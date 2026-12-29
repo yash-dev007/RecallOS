@@ -14,6 +14,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -55,6 +56,15 @@ class Profile(TimestampMixin, Base):
     email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
     password_hash: Mapped[str | None] = mapped_column(String(512), nullable=True)
     display_name: Mapped[str] = mapped_column(String(120), default="")
+    email_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    verification_token_hash: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, index=True
+    )
+    verification_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     preferences: Mapped[UserPreference | None] = relationship(
         back_populates="profile", uselist=False, cascade="all, delete-orphan"
@@ -82,7 +92,10 @@ class UserPreference(TimestampMixin, Base):
 
 class Book(TimestampMixin, Base):
     __tablename__ = "books"
-    __table_args__ = (UniqueConstraint("owner_id", "content_hash", name="uq_book_user_hash"),)
+    __table_args__ = (
+        UniqueConstraint("owner_id", "content_hash", name="uq_book_user_hash"),
+        Index("ix_books_owner_created", "owner_id", "created_at"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     owner_id: Mapped[str] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), index=True)
@@ -93,7 +106,9 @@ class Book(TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(32), default="uploaded", index=True)
     # uploaded | processing | ocr_required | indexing | ready | failed
     error_message: Mapped[str] = mapped_column(Text, default="")
-    content_hash: Mapped[str] = mapped_column(String(64), index=True)
+    # 128 (not 64): manual books use "manual-" + sha256 = 71 chars, which
+    # Postgres VARCHAR(64) rejected (SQLite silently allowed it).
+    content_hash: Mapped[str] = mapped_column(String(128), index=True)
     storage_path: Mapped[str] = mapped_column(String(1024), default="")
     page_count: Mapped[int] = mapped_column(Integer, default=0)
     word_count: Mapped[int] = mapped_column(Integer, default=0)
@@ -138,6 +153,10 @@ class BookPage(TimestampMixin, Base):
 
 class DocumentChunk(TimestampMixin, Base):
     __tablename__ = "document_chunks"
+    __table_args__ = (
+        Index("ix_chunks_book_ordinal", "book_id", "ordinal"),
+        Index("ix_chunks_owner_book", "owner_id", "book_id"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     book_id: Mapped[str] = mapped_column(ForeignKey("books.id", ondelete="CASCADE"), index=True)
@@ -170,7 +189,7 @@ class ReadingSession(TimestampMixin, Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     user_id: Mapped[str] = mapped_column(String(36), index=True)
     book_id: Mapped[str] = mapped_column(ForeignKey("books.id", ondelete="CASCADE"), index=True)
-    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     pages_read: Mapped[int] = mapped_column(Integer, default=0)
     minutes: Mapped[float] = mapped_column(Float, default=0.0)
@@ -212,7 +231,7 @@ class ConceptSource(TimestampMixin, Base):
     )
     book_id: Mapped[str] = mapped_column(ForeignKey("books.id", ondelete="CASCADE"), index=True)
     chunk_id: Mapped[str | None] = mapped_column(
-        ForeignKey("document_chunks.id", ondelete="SET NULL"), nullable=True
+        ForeignKey("document_chunks.id", ondelete="SET NULL"), nullable=True, index=True
     )
     evidence: Mapped[str] = mapped_column(Text, default="")
 
@@ -263,7 +282,7 @@ class LearningAnswer(TimestampMixin, Base):
     answer_text: Mapped[str] = mapped_column(Text, default="")
     transcript: Mapped[str] = mapped_column(Text, default="")
     is_follow_up: Mapped[bool] = mapped_column(Boolean, default=False)
-    parent_question_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    parent_question_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     evaluation: Mapped[dict] = mapped_column(JSON, default=dict)
     score: Mapped[float] = mapped_column(Float, default=0.0)
     created_by_attempt: Mapped[int] = mapped_column(Integer, default=1)
@@ -302,6 +321,7 @@ class RevisionSchedule(TimestampMixin, Base):
 
 class RevisionHistory(TimestampMixin, Base):
     __tablename__ = "revision_history"
+    __table_args__ = (Index("ix_revision_history_user_created", "user_id", "created_at"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     schedule_id: Mapped[str] = mapped_column(
@@ -380,6 +400,9 @@ class ProcessingJob(TimestampMixin, Base):
 
 class AiUsageEvent(TimestampMixin, Base):
     __tablename__ = "ai_usage_events"
+    __table_args__ = (
+        Index("ix_ai_usage_user_mode_cap_ok", "user_id", "mode", "capability", "ok"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     user_id: Mapped[str] = mapped_column(String(36), index=True)

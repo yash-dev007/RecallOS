@@ -11,7 +11,9 @@ from __future__ import annotations
 import base64
 import json
 import re
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Literal, TypeVar
 
 import httpx
@@ -24,6 +26,9 @@ from app.prompts import (
 
 T = TypeVar("T", bound=BaseModel)
 EMBEDDING_SIZE = 768
+# Overall budget for one structured generation incl. the repair retry, so a
+# malformed first reply cannot double the worst-case wait without bound.
+_STRUCTURED_DEADLINE_SECONDS = 120.0
 
 
 class _Embedding(BaseModel):
@@ -206,6 +211,30 @@ def _mock_explain(text: str, target: str, mode: str) -> str:
 
 # ------------------------------------------------------------------ live client
 
+_http_client: httpx.Client | None = None
+_http_client_lock = threading.Lock()
+
+
+def _shared_client() -> httpx.Client:
+    """One pooled client for all Sarvam calls (httpx.Client is thread-safe);
+    avoids a fresh DNS/TCP/TLS handshake per request."""
+    global _http_client
+    if _http_client is None:
+        with _http_client_lock:
+            if _http_client is None:
+                _http_client = httpx.Client(
+                    limits=httpx.Limits(max_connections=20, max_keepalive_connections=10)
+                )
+    return _http_client
+
+
+def _parallel_ordered(fn, items: list):
+    """Run fn over items concurrently (max 4 workers), results in input order."""
+    if len(items) <= 1:
+        return [fn(item) for item in items]
+    with ThreadPoolExecutor(max_workers=min(4, len(items))) as pool:
+        return list(pool.map(fn, items))
+
 
 class SarvamClient:
     def __init__(self) -> None:
@@ -222,7 +251,9 @@ class SarvamClient:
     def _post(self, path: str, payload: dict, timeout: float = 60.0) -> dict:
         url = f"{self.settings.sarvam_base_url}{path}"
         try:
-            resp = httpx.post(url, json=payload, headers=self._headers(), timeout=timeout)
+            resp = _shared_client().post(
+                url, json=payload, headers=self._headers(), timeout=timeout
+            )
             resp.raise_for_status()
             result = resp.json()
             if not isinstance(result, dict):
@@ -238,7 +269,9 @@ class SarvamClient:
             raise SarvamUnavailable(f"Sarvam {path} unreachable: {exc}") from exc
 
     # -- LLM ------------------------------------------------------------
-    def generate(self, messages: list[dict], system: str = TUTOR_SYSTEM) -> str:
+    def generate(
+        self, messages: list[dict], system: str = TUTOR_SYSTEM, timeout: float = 60.0
+    ) -> str:
         if self.mock:
             user = "\n".join(str(m.get("content", "")) for m in messages)
             # Strip the route's instruction wrapper; keep only the passage/question part.
@@ -262,6 +295,7 @@ class SarvamClient:
                 "model": self.settings.sarvam_llm_model,
                 "messages": [{"role": "system", "content": system}, *messages],
             },
+            timeout=timeout,
         )
         try:
             return data["choices"][0]["message"]["content"]
@@ -271,13 +305,21 @@ class SarvamClient:
     def generate_structured(self, messages: list[dict], schema: type[T], system: str) -> T:
         if self.mock:
             return self._mock_structured(messages, schema, system)
-        raw = self.generate(messages, system=system)
+        started = time.monotonic()
+        raw = self.generate(
+            messages,
+            system=system,
+            timeout=max(5.0, _STRUCTURED_DEADLINE_SECONDS - (time.monotonic() - started)),
+        )
         for attempt in range(2):  # one controlled repair attempt (spec §15)
             try:
                 match = re.search(r"\{.*\}", raw, re.DOTALL)
                 return schema.model_validate_json(match.group(0) if match else raw)
             except Exception:
                 if attempt == 0:
+                    remaining = _STRUCTURED_DEADLINE_SECONDS - (time.monotonic() - started)
+                    if remaining <= 5:
+                        break
                     raw = self.generate(
                         messages
                         + [
@@ -288,6 +330,7 @@ class SarvamClient:
                             }
                         ],
                         system=system,
+                        timeout=remaining,
                     )
         raise SarvamUnavailable("Sarvam returned malformed structured output twice")
 
@@ -327,8 +370,8 @@ class SarvamClient:
         if self.mock:
             return mock_translate(text, target)
         limit = 1000 if self.settings.sarvam_translation_model == "mayura:v1" else 2000
-        out: list[str] = []
-        for chunk in _split_sentences(text, limit):
+
+        def translate_chunk(chunk: str) -> str:
             data = self._post(
                 "/translate",
                 {
@@ -341,8 +384,9 @@ class SarvamClient:
             translated = data.get("translated_text")
             if not isinstance(translated, str) or not translated.strip():
                 raise SarvamUnavailable("Sarvam returned no translation")
-            out.append(translated)
-        return " ".join(out)
+            return translated
+
+        return " ".join(_parallel_ordered(translate_chunk, _split_sentences(text, limit)))
 
     # -- TTS ------------------------------------------------------------
     def synthesize(self, text: str, language: str, speaker: str = "") -> bytes:
@@ -353,8 +397,8 @@ class SarvamClient:
         pro = self.settings.sarvam_tts_model == "bulbul:v4-pro"
         chunks = _split_sentences(text, 500 if pro else 2000)
         chosen_speaker = speaker or self.settings.sarvam_tts_speaker
-        audio_parts: list[bytes] = []
-        for chunk in chunks:
+
+        def synth_chunk(chunk: str) -> bytes:
             # Lively, upbeat teacher delivery: slightly higher pitch, a brisk
             # pace, a touch more loudness and higher sampling temperature so
             # Bulbul varies its intonation instead of reading flatly.
@@ -376,7 +420,9 @@ class SarvamClient:
             audios = data.get("audios") or []
             if not audios:
                 raise SarvamUnavailable("Bulbul returned no audio")
-            audio_parts.append(base64.b64decode(audios[0]))
+            return base64.b64decode(audios[0])
+
+        audio_parts = _parallel_ordered(synth_chunk, chunks)
         return b"".join(audio_parts) if len(audio_parts) == 1 else _merge_wav(audio_parts)
 
     # -- STT ------------------------------------------------------------
@@ -392,7 +438,7 @@ class SarvamClient:
         _ = language
         url = f"{self.settings.sarvam_base_url}/speech-to-text"
         try:
-            resp = httpx.post(
+            resp = _shared_client().post(
                 url,
                 headers=self._headers(),
                 files={"file": (filename, audio)},
@@ -414,7 +460,7 @@ class SarvamClient:
             else "Format a study note. Preserve technical terms and do not add facts."
         )
         try:
-            response = httpx.post(
+            response = _shared_client().post(
                 f"{self.settings.sarvam_base_url}/v2/dictate",
                 headers=self._headers(),
                 files={"file": ("clip", audio, "application/octet-stream")},
@@ -438,9 +484,9 @@ class SarvamClient:
         if self.mock:
             raise SarvamUnavailable("Hosted search requires live mode")
         prefix = "task: search result | query: " if query else "title: none | text: "
-        vectors = []
-        for start in range(0, len(texts), 32):
-            inputs = [prefix + text for text in texts[start : start + 32]]
+
+        def embed_batch(batch: list[str]) -> list[list[float]]:
+            inputs = [prefix + text for text in batch]
             result = self._post("/v2/embeddings", {"model": "embeddinggemma-2", "input": inputs})
             try:
                 rows = _Vectors.model_validate(result, strict=True).data
@@ -451,7 +497,12 @@ class SarvamClient:
                 not 0.98 <= sum(x * x for x in row.embedding) <= 1.02 for row in rows
             ):
                 raise SarvamUnavailable("Incomplete or invalid search vectors.")
-            vectors.extend(row.embedding for row in rows)
+            return [row.embedding for row in rows]
+
+        batches = [texts[i : i + 32] for i in range(0, len(texts), 32)]
+        vectors: list[list[float]] = []
+        for batch_vectors in _parallel_ordered(embed_batch, batches):
+            vectors.extend(batch_vectors)
         return vectors
 
     # -- Vision / Document AI -------------------------------------------

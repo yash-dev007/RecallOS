@@ -60,20 +60,11 @@ def grounded_questions(questions: list[GeneratedQuestion], chunks: list[Document
     return matched
 
 
-def recover_excerpt(db: Session, user_id: str, book_id: str, q: LearningQuestion):
-    """Old quizzes only saved a page guess. Locate the actual answer terms nearby."""
-    pages = {p + delta for p in q.source_refs for delta in (-1, 0, 1)}
+def _best_excerpt(rows, q: LearningQuestion):
+    """Best (chunk_id, page, excerpt) for one question over pre-fetched rows."""
     best = (0, None, None, "")
-    for chunk in db.scalars(
-        select(DocumentChunk)
-        .where(
-            DocumentChunk.owner_id == user_id,
-            DocumentChunk.book_id == book_id,
-            DocumentChunk.page_start.in_(pages),
-        )
-        .order_by(DocumentChunk.ordinal)
-    ):
-        text = clean_text(chunk.text)
+    for chunk_id, page_start, raw in rows:
+        text = clean_text(raw)
         matches = []
         for term in q.expected_concepts:
             if not term.strip():
@@ -83,7 +74,7 @@ def recover_excerpt(db: Session, user_id: str, book_id: str, q: LearningQuestion
                 matches.append(match)
         if not matches:
             continue
-        score = sum(len(m.group()) for m in matches) + (chunk.page_start in q.source_refs)
+        score = sum(len(m.group()) for m in matches) + (page_start in q.source_refs)
         if score > best[0]:
             start = min(m.start() for m in matches)
             end = max(m.end() for m in matches)
@@ -94,8 +85,30 @@ def recover_excerpt(db: Session, user_id: str, book_id: str, q: LearningQuestion
             if header and header.end() <= start:
                 left = max(left, header.end())
             right = text.find(" ", end + 80)
-            best = (score, chunk.id, chunk.page_start, text[left : right if right >= 0 else None])
+            best = (score, chunk_id, page_start, text[left : right if right >= 0 else None])
     return best[1:]
+
+
+def recover_excerpts(db: Session, user_id: str, book_id: str, questions: list[LearningQuestion]):
+    """Batched recover_excerpt: one chunk query per book for many questions."""
+    pages = {p + delta for q in questions for p in q.source_refs for delta in (-1, 0, 1)}
+    rows = list(
+        db.execute(
+            select(DocumentChunk.id, DocumentChunk.page_start, DocumentChunk.text)
+            .where(
+                DocumentChunk.owner_id == user_id,
+                DocumentChunk.book_id == book_id,
+                DocumentChunk.page_start.in_(pages),
+            )
+            .order_by(DocumentChunk.ordinal)
+        )
+    )
+    return {q.id: _best_excerpt(rows, q) for q in questions}
+
+
+def recover_excerpt(db: Session, user_id: str, book_id: str, q: LearningQuestion):
+    """Old quizzes only saved a page guess. Locate the actual answer terms nearby."""
+    return recover_excerpts(db, user_id, book_id, [q])[q.id]
 
 
 def library_matches(db: Session, user_id: str):
@@ -109,6 +122,7 @@ def library_matches(db: Session, user_id: str):
         .where(Book.owner_id == user_id, DocumentChunk.owner_id == user_id, Book.status == "ready")
         .order_by(Book.title, DocumentChunk.ordinal)
     )
+    yielded = set()
     for cid, bid, page, raw in chunks:
         text = clean_text(raw)
         for name in re.finditer(r"\b[A-Z][a-z]{3,} [A-Z][a-z]{3,}\b", text):
@@ -124,12 +138,15 @@ def library_matches(db: Session, user_id: str):
                 r"ebook|license|copyright|https?://", quote, re.IGNORECASE
             ):
                 continue
-            matches[phrase].setdefault(
+            books = matches[phrase]
+            books.setdefault(
                 bid, {"book_id": bid, "chunk_id": cid, "page": page, "evidence": quote}
             )
-    for phrase, books in sorted(matches.items(), key=lambda item: (-len(item[1]), item[0])):
-        if len(books) >= 2:
-            yield phrase, list(books.values())
+            # Yield lazily once the phrase spans two books, so a caller that
+            # stops after a few proposals doesn't pay for a full-library scan.
+            if len(books) >= 2 and phrase not in yielded:
+                yielded.add(phrase)
+                yield phrase, list(books.values())
 
 
 def legacy_recall(name: str, candidates: list[str]) -> tuple[str, str] | None:
@@ -157,8 +174,14 @@ def _legacy_card(
     return prompt, answer, answer if answer in clean_text(text) else ""
 
 
-def study_cards(db: Session, user_id: str) -> dict[str, dict]:
-    rows = db.execute(
+def study_cards(
+    db: Session, user_id: str, concept_ids: list[str] | None = None
+) -> dict[str, dict]:
+    """Cards for all the user's concepts, or only `concept_ids` when the caller
+    needs just a few (dashboard/history/patch) instead of the whole library."""
+    if concept_ids is not None and not concept_ids:
+        return {}
+    rows_stmt = (
         select(
             Concept.id,
             Concept.name,
@@ -177,16 +200,29 @@ def study_cards(db: Session, user_id: str) -> dict[str, dict]:
         )
         .order_by(Concept.created_at, Concept.id, ConceptSource.created_at)
     )
-    questions = {}
-    for cid, q in db.execute(
+    questions_stmt = (
         select(QuestionConcept.concept_id, LearningQuestion)
         .join(LearningQuestion, LearningQuestion.id == QuestionConcept.question_id)
         .join(Concept, Concept.id == QuestionConcept.concept_id)
         .where(Concept.user_id == user_id)
         .order_by(LearningQuestion.created_at.desc())
-    ):
+    )
+    if concept_ids is not None:
+        rows_stmt = rows_stmt.where(Concept.id.in_(concept_ids))
+        questions_stmt = questions_stmt.where(Concept.id.in_(concept_ids))
+    rows = db.execute(rows_stmt)
+    questions = {}
+    for cid, q in db.execute(questions_stmt):
         questions.setdefault((cid, q.book_id), q)
+    # Batch excerpt recovery: one chunk query per book for all questions that
+    # need it, instead of one query per distinct question.
     recovered = {}
+    pending_by_book: dict[str, dict[str, LearningQuestion]] = defaultdict(dict)
+    for q in questions.values():
+        if q.generation_model != "mock" and not q.rubric.get("evidence"):
+            pending_by_book[q.book_id][q.id] = q
+    for bid, pending in pending_by_book.items():
+        recovered.update(recover_excerpts(db, user_id, bid, list(pending.values())))
     cards = {}
     lines = {}
     fallback = {}

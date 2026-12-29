@@ -117,7 +117,7 @@ export default function DashboardPage() {
                 {firstBook ? <><Upload size={17} /> Add a book</> : due ? <><CalendarClock size={17} /> Start revision</> : <><Brain size={17} /> Start Brain Test</>}
               </Link>
             </div>
-            <Image src="/voyage.webp" width={1100} height={550} priority unoptimized alt="" />
+            <Image src="/voyage.webp" width={1100} height={550} priority sizes="(max-width: 768px) 100vw, 1100px" alt="" />
           </section>
           <nav className="overview-stats" aria-label="Your progress">
             {stats?.map(({ icon: Icon, label, value, note, href }) => (

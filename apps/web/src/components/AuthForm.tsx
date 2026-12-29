@@ -242,6 +242,16 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
                   </div>
                   {fieldErrors.password && <span id="password-error" className="auth-field-error">{fieldErrors.password}</span>}
                   {capsLock && <span id="caps-lock-hint" className="auth-hint">Caps Lock is on.</span>}
+                  {!isRegister && (
+                    <div className="mt-2 text-right">
+                      <Link
+                        href="/forgot-password"
+                        className="text-sm font-medium text-forest underline-offset-4 hover:underline"
+                      >
+                        Forgot password?
+                      </Link>
+                    </div>
+                  )}
                 </div>
 
                 {isRegister && activeStrength && (

@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useSession } from "@/hooks/useSession";
+import { api } from "@/lib/api";
 import {
   BarChart3,
   BookOpen,
@@ -33,10 +34,39 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const { profile, signedOut, isLoading, logout, error } = useSession();
+  const [slowLoad, setSlowLoad] = useState(false);
+  const [verifySent, setVerifySent] = useState<string | null>(null);
+  const [verifyBusy, setVerifyBusy] = useState(false);
+
+  async function resendVerification() {
+    setVerifyBusy(true);
+    setVerifySent(null);
+    try {
+      const res = await api.post<{ sent: boolean }>("/api/v1/auth/resend-verification");
+      setVerifySent(
+        res.sent
+          ? "Verification email sent — check your inbox."
+          : "We couldn't send email right now. Your account email shows as unverified in Settings.",
+      );
+    } catch {
+      setVerifySent("Could not send verification email right now. Try again in a few minutes.");
+    } finally {
+      setVerifyBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (signedOut) router.replace("/login");
   }, [signedOut, router]);
+
+  useEffect(() => {
+    if (!isLoading) {
+      setSlowLoad(false);
+      return;
+    }
+    const t = setTimeout(() => setSlowLoad(true), 8000);
+    return () => clearTimeout(t);
+  }, [isLoading]);
 
   if (isLoading) {
     return (
@@ -57,6 +87,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
         </aside>
         <div className="min-w-0 flex-1">
           <div className="study-main">
+            <p className="mb-4 text-sm text-charcoal/70" role="status">
+              Loading your workspace…
+              {slowLoad && " The server may be waking up — this can take a few seconds after inactivity."}
+            </p>
             <div className="skeleton h-9 w-56" />
             <div className="skeleton mt-3 h-4 w-80 max-w-full" />
             <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -125,6 +159,20 @@ export function Shell({ children }: { children: React.ReactNode }) {
           </div>
         )}
         <main className="study-main">
+          {profile.email_verified === false && (
+            <p className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950" role="status">
+              Your email address isn’t verified yet.{" "}
+              <button
+                type="button"
+                onClick={() => void resendVerification()}
+                disabled={verifyBusy}
+                className="font-medium text-forest underline disabled:opacity-50"
+              >
+                {verifyBusy ? "Sending…" : "Resend verification email"}
+              </button>
+              {verifySent && <span className="block mt-1">{verifySent}</span>}
+            </p>
+          )}
           {profile.has_mock_history && (
             <p className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
               This account includes simulated Brain Tests. Scores, review dates and graph activity include sample data.

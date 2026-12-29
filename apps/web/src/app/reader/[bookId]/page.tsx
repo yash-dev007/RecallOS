@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { api, type Book, type Chapter, type UserProfile } from "@/lib/api";
 import { LANGUAGES } from "@/lib/format";
+import { splitParagraphs } from "@/lib/text";
 import { useReadingSession } from "@/hooks/useReadingSession";
 import { useSpeechPlayback, type SpeechState } from "@/hooks/useSpeechPlayback";
 import { Shell } from "@/components/Shell";
@@ -64,6 +65,62 @@ const MODES = [
   { id: "ask", label: "Ask" },
 ] as const;
 
+type TutorModeId = (typeof MODES)[number]["id"];
+type AnnotationKind = "bookmark" | "highlight" | "note";
+
+function formatClock(secs: number, paused: boolean): string {
+  return `${paused ? "Paused" : "Reading"} · ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+}
+
+function annotationLabel(kind: AnnotationKind, pending: AnnotationKind | undefined, page: number): string {
+  if (pending === kind) return "Saving…";
+  if (kind === "highlight") return "Highlight";
+  if (kind === "bookmark") return `Bookmark p.${page}`;
+  return "Save note";
+}
+
+function tutorActionLabel(mode: TutorModeId, selection: string, pending: boolean): string {
+  if (pending) return "Thinking…";
+  if (mode === "ask") return "Ask from book";
+  if (selection.trim()) return `${MODES.find((m) => m.id === mode)?.label ?? "Explain"} selection`;
+  return "Select text first";
+}
+
+function PageText({ loading, error, needsOcr, text }: {
+  loading: boolean;
+  error: boolean;
+  needsOcr: boolean;
+  text: string;
+}) {
+  if (loading) {
+    return (
+      <div role="status" aria-live="polite">
+        <span className="sr-only">Loading page…</span>
+        <div aria-hidden="true" className="reading-text">
+          <div className="skeleton mb-4 h-4 w-1/3 rounded-full" />
+          {[100, 96, 92, 100, 88, 95, 70, 100, 60].map((w, i) => (
+            <div key={i} className="skeleton my-3 h-4 rounded-full" style={{ width: `${w}%` }} />
+          ))}
+        </div>
+      </div>
+    );
+  }
+  if (error) {
+    return <ErrorBanner message="Could not load this page. Check your connection and try turning the page again." />;
+  }
+  const paragraphs = splitParagraphs(text);
+  const body = paragraphs.length
+    ? paragraphs.map((para, i) => <p key={i} className="reading-text mt-4">{para}</p>)
+    : <p className="reading-text mt-4">No text on this page.</p>;
+  if (!needsOcr) return <>{body}</>;
+  return (
+    <div>
+      <ErrorBanner message="This page appears to be scanned and has little extractable text (OCR required)." />
+      {body}
+    </div>
+  );
+}
+
 function ListenButton({ state, onClick }: { state: SpeechState; onClick: () => void }) {
   return (
     <button
@@ -100,7 +157,7 @@ function ExplanationSkeleton() {
   );
 }
 
-function ExplanationCard({ result, state, note, onListen, onClose }: {
+const ExplanationCard = memo(function ExplanationCard({ result, state, note, onListen, onClose }: {
   result: TutorResponse;
   state: SpeechState;
   note: string | null;
@@ -154,7 +211,7 @@ function ExplanationCard({ result, state, note, onListen, onClose }: {
       </footer>
     </article>
   );
-}
+});
 
 export default function ReaderPage() {
   const params = useParams<{ bookId: string }>();
@@ -185,6 +242,20 @@ export default function ReaderPage() {
     queryKey: ["page", bookId, page],
     queryFn: () => api.get<PageData>(`/api/v1/books/${bookId}/pages/${page}`),
   });
+
+  // Prefetch neighbouring pages so turns (and flip-backs) render instantly.
+  useEffect(() => {
+    const total = pageData.data?.total_pages;
+    if (!total) return;
+    for (const n of [page - 1, page + 1]) {
+      if (n >= 1 && n <= total) {
+        void queryClient.prefetchQuery({
+          queryKey: ["page", bookId, n],
+          queryFn: () => api.get<PageData>(`/api/v1/books/${bookId}/pages/${n}`),
+        });
+      }
+    }
+  }, [page, pageData.data?.total_pages, bookId, queryClient]);
   const annotations = useQuery<Annotation[]>({
     queryKey: ["annotations", bookId],
     queryFn: () => api.get<Annotation[]>(`/api/v1/books/${bookId}/annotations`),
@@ -200,7 +271,10 @@ export default function ReaderPage() {
     }
   }, [book.data, initializedPage]);
 
-  const { savePage, seconds, paused, syncError } = useReadingSession(bookId, initializedPage);
+  const clockRef = useRef<HTMLSpanElement>(null);
+  const { savePage, syncError } = useReadingSession(bookId, initializedPage, (secs, pausedNow) => {
+    if (clockRef.current) clockRef.current.textContent = formatClock(secs, pausedNow);
+  });
 
   function goToPage(n: number) {
     const total = book.data?.page_count ?? pageData.data?.total_pages ?? 1;
@@ -238,13 +312,17 @@ export default function ReaderPage() {
   });
 
   const tutorOut = tutor.data;
-  function listen() {
+  const listen = useCallback(() => {
     if (!tutorOut) return;
     void speech.play(tutorOut.text, tutorOut.language, {
-      bulbul: "Playing Bulbul audio.",
+      bulbul: "Playing audio.",
       browser: "Playing with your browser's voice (mock mode — Bulbul runs in live mode).",
     });
-  }
+  }, [tutorOut, speech]);
+  const closeExplanation = useCallback(() => {
+    speech.reset();
+    tutor.reset();
+  }, [speech, tutor]);
 
   const addAnnotation = useMutation({
     mutationFn: (kind: "bookmark" | "highlight" | "note") =>
@@ -286,8 +364,8 @@ export default function ReaderPage() {
         <Badge tone="sage">
           Page {page} / {totalPages || "…"}
         </Badge>
-        <span className="text-xs font-medium tabular-nums text-charcoal/70" title="Pauses when this tab loses focus or after 90 seconds without interaction">
-          {paused ? "Paused" : "Reading"} · {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
+        <span ref={clockRef} className="text-xs font-medium tabular-nums text-charcoal/70" title="Pauses when this tab loses focus or after 90 seconds without interaction">
+          Reading · 0:00
         </span>
         <button
           aria-label="Toggle chapters panel" aria-pressed={showChapters}
@@ -371,26 +449,12 @@ export default function ReaderPage() {
         <div className="reader-main min-w-0 w-full flex-1 space-y-4">
         <section className="w-full min-w-0 rounded-2xl bg-white px-5 py-6 md:px-8">
           <div ref={readingRef} onMouseUp={captureSelection} onTouchEnd={captureSelection}>
-            {pageData.isLoading ? (
-              <div role="status" aria-live="polite">
-                <span className="sr-only">Loading page…</span>
-                <div aria-hidden="true" className="reading-text">
-                  <div className="skeleton mb-4 h-4 w-1/3 rounded-full" />
-                  {[100, 96, 92, 100, 88, 95, 70, 100, 60].map((w, i) => (
-                    <div key={i} className="skeleton my-3 h-4 rounded-full" style={{ width: `${w}%` }} />
-                  ))}
-                </div>
-              </div>
-            ) : pageData.isError ? (
-              <ErrorBanner message="Could not load this page. Check your connection and try turning the page again." />
-            ) : pageData.data?.needs_ocr ? (
-              <div>
-                <ErrorBanner message="This page appears to be scanned and has little extractable text (OCR required)." />
-                <p className="reading-text mt-4">{pageData.data.text || "No text could be extracted from this page yet."}</p>
-              </div>
-            ) : (
-              <p className="reading-text">{pageData.data?.text || "No text on this page."}</p>
-            )}
+            <PageText
+              loading={pageData.isLoading}
+              error={pageData.isError}
+              needsOcr={Boolean(pageData.data?.needs_ocr)}
+              text={pageData.data?.text ?? ""}
+            />
           </div>
           <p className="mt-4 text-xs text-charcoal/50">Select a paragraph to ask the tutor about it.</p>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-forest/10 pt-4">
@@ -412,7 +476,7 @@ export default function ReaderPage() {
             state={speech.state}
             note={speech.note}
             onListen={listen}
-            onClose={() => { speech.reset(); tutor.reset(); }}
+            onClose={closeExplanation}
           />
         )}
         </div>
@@ -444,21 +508,25 @@ export default function ReaderPage() {
                   disabled={!selection || addAnnotation.isPending}
                   className="inline-flex items-center gap-1 rounded-lg bg-sage px-2.5 py-1.5 text-xs font-medium text-forest-deep disabled:opacity-40"
                 >
-                  <Highlighter size={13} aria-hidden /> Highlight
+                  <Highlighter size={13} aria-hidden />{" "}
+                  {annotationLabel("highlight", addAnnotation.isPending ? addAnnotation.variables : undefined, page)}
                 </button>
                 <button
                   onClick={() => addAnnotation.mutate("bookmark")}
                   disabled={addAnnotation.isPending}
                   className="inline-flex items-center gap-1 rounded-lg bg-sage px-2.5 py-1.5 text-xs font-medium text-forest-deep disabled:opacity-40"
                 >
-                  <Bookmark size={13} aria-hidden /> Bookmark p.{page}
+                  <Bookmark size={13} aria-hidden />{" "}
+                  {annotationLabel("bookmark", addAnnotation.isPending ? addAnnotation.variables : undefined, page)}
                 </button>
                 <button
                   onClick={() => addAnnotation.mutate("note")}
-                  disabled={!noteText.trim() || addAnnotation.isPending}
+                  disabled={!(noteText.trim() || selection.trim()) || addAnnotation.isPending}
                   className="inline-flex items-center gap-1 rounded-lg bg-sage px-2.5 py-1.5 text-xs font-medium text-forest-deep disabled:opacity-40"
+                  title={noteText.trim() || selection.trim() ? undefined : "Type a note below or select text first"}
                 >
-                  <StickyNote size={13} aria-hidden /> Save note
+                  <StickyNote size={13} aria-hidden />{" "}
+                  {annotationLabel("note", addAnnotation.isPending ? addAnnotation.variables : undefined, page)}
                 </button>
               </div>
               <input
@@ -506,8 +574,11 @@ export default function ReaderPage() {
               onClick={() => tutor.mutate()}
             >
               {tutor.isPending ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <Send size={15} aria-hidden />}
-              {tutor.isPending ? "Thinking…" : `${MODES.find((m) => m.id === mode)?.label ?? "Explain"} ${mode === "ask" ? "from book" : selection ? "selection" : "from book"}`}
+              {tutorActionLabel(mode, selection, tutor.isPending)}
             </Button>
+            {mode !== "ask" && !selection.trim() && (
+              <p className="mt-2 text-xs text-charcoal/60">Highlight text on the page (or type a passage above) to use this.</p>
+            )}
 
             <p className="mt-3 text-xs text-charcoal/60">
               Your explanation opens in its own panel below the page.
@@ -539,7 +610,7 @@ function SearchUpgrade({ bookId, available }: { bookId: string; available?: bool
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["book", bookId] }),
   });
 
-  if (reindex.isSuccess) return <p role="status">Book search upgraded.</p>;
+  if (reindex.isSuccess) return <p role="status">Search upgrade started — it runs in the background and will finish shortly.</p>;
   if (!available) return null;
   return (
     <div className="mt-3 space-y-2 text-sm">

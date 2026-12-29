@@ -5,11 +5,17 @@ import { api, apiFetch } from "@/lib/api";
 
 const IDLE_MS = 90_000;
 
-export function useReadingSession(bookId: string, ready: boolean) {
+export function useReadingSession(
+  bookId: string,
+  ready: boolean,
+  onTick?: (seconds: number, paused: boolean) => void,
+) {
   const savePage = useRef<(page: number) => void>(() => {});
   const [syncError, setSyncError] = useState(false);
-  const [seconds, setSeconds] = useState(0);
-  const [paused, setPaused] = useState(false);
+  // The 1s tick reports via callback (typically a DOM ref write) instead of
+  // setState, so the host page does not re-render every second.
+  const onTickRef = useRef(onTick);
+  onTickRef.current = onTick;
 
   useEffect(() => {
     if (!ready) return;
@@ -28,8 +34,7 @@ export function useReadingSession(bookId: string, ready: boolean) {
       elapsed += Math.max(0, Math.min(now, activeUntil) - last);
       last = now;
       if (!closed) {
-        setSeconds(Math.floor(elapsed / 1000));
-        setPaused(now >= activeUntil);
+        onTickRef.current?.(Math.floor(elapsed / 1000), now >= activeUntil);
       }
     }
 
@@ -101,5 +106,5 @@ export function useReadingSession(bookId: string, ready: boolean) {
     };
   }, [bookId, ready]);
 
-  return { savePage, seconds, paused, syncError };
+  return { savePage, syncError };
 }

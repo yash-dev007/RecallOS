@@ -10,6 +10,19 @@ import { useSpeechPlayback, type SpeechState } from "@/hooks/useSpeechPlayback";
 import { Shell } from "@/components/Shell";
 import { Badge, Button, Card, EmptyState, ErrorBanner, LoadingSpinner, Select } from "@/components/ui";
 
+function resumeLabel(t: TestHistory, pendingId: string | undefined): string {
+  if (pendingId === t.id) return "Loading…";
+  return t.answered === t.total ? "Review answers" : "Resume";
+}
+
+function startLabel(pending: boolean): string {
+  return pending ? "Generating questions… (this can take ~20s in live mode)" : "Start Brain Test";
+}
+
+function submitLabel(pending: boolean): string {
+  return pending ? "Evaluating your answer…" : "Submit answer";
+}
+
 interface Question {
   id: string;
   session_id: string;
@@ -328,7 +341,7 @@ function BrainTest() {
   function replay() {
     if (!current) return;
     void speech.play(current.prompt, "en-IN", {
-      bulbul: "Bulbul audio.",
+      bulbul: "Playing question audio.",
       browser: "Browser voice (mock mode).",
     });
   }
@@ -407,7 +420,7 @@ function BrainTest() {
               <p className="text-sm text-charcoal/70">Up to five questions with matching passages. Check the source after each answer.</p>
               <Button onClick={() => startSession.mutate()} disabled={startSession.isPending || resume.isPending || !effectiveBookId} className="w-full">
                 {startSession.isPending ? <Loader2 size={16} className="animate-spin" aria-hidden /> : null}
-                Start Brain Test
+                {startLabel(startSession.isPending)}
               </Button>
             </>
           )}
@@ -427,12 +440,14 @@ function BrainTest() {
         <details className="mt-6">
           <summary className="cursor-pointer font-semibold text-forest">Recent tests ({tests.length})</summary>
           <div className="mt-3 divide-y divide-forest/10 rounded-2xl border border-forest/10 bg-white">
-            {tests.map(t => (
+            {tests.slice(0, 25).map(t => (
               <button key={t.id} disabled={resume.isPending || startSession.isPending}
                 onClick={() => resume.mutate(t.id)}
                 className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl px-5 py-4 text-left hover:bg-sage-soft">
                 <span>{t.title}<small className="block text-charcoal/70">{new Date(t.created_at).toLocaleString()} · {t.answered}/{t.total} answered</small></span>
-                <span className="font-semibold text-forest">{t.answered === t.total ? "Review answers" : "Resume"}</span>
+                <span className="font-semibold text-forest">
+                  {resumeLabel(t, resume.isPending ? resume.variables : undefined)}
+                </span>
               </button>
             ))}
           </div>
@@ -522,7 +537,7 @@ function BrainTest() {
                 </Button>
                 <Button onClick={() => submit.mutate()} disabled={answerLocked || transcript.trim().length < 3} className="flex-1">
                   {submit.isPending ? <Loader2 size={16} className="animate-spin" aria-hidden /> : null}
-                  Submit answer
+                  {submitLabel(submit.isPending)}
                 </Button>
               </div>
             </div>

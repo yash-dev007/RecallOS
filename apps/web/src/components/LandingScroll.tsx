@@ -50,64 +50,19 @@ export function LandingNav() {
 
 export function LandingScroll({ children }: { children: ReactNode }) {
   const frame = useRef(0);
-  const wheelTarget = useRef<number | null>(null);
   const page = useRef<HTMLDivElement>(null);
 
+  // Native scrolling only: the previous wheel-hijack glide fought the browser
+  // and forced a scrollTo per animation frame. Anchor clicks below still
+  // smooth-scroll to sections.
   function cancel() {
     cancelAnimationFrame(frame.current);
-    wheelTarget.current = null;
   }
 
   useEffect(() => {
-    const landing = page.current!;
-    const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-    let position = 0;
-    let lastTime = 0;
-
-    function glide(time: number) {
-      if (wheelTarget.current === null) return;
-      const remaining = wheelTarget.current - position;
-      const elapsed = Math.max(0, time - lastTime);
-      lastTime = time;
-      position += remaining * (1 - Math.exp(-elapsed / 130));
-      if (Math.abs(remaining) < 0.5) {
-        position = wheelTarget.current;
-        wheelTarget.current = null;
-      } else {
-        frame.current = requestAnimationFrame(glide);
-      }
-      window.scrollTo({ top: position, behavior: "instant" });
-    }
-
-    function onWheel(event: WheelEvent) {
-      if (reduced.matches || !event.cancelable || event.defaultPrevented || event.ctrlKey ||
-          event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY) ||
-          (event.target as Element).closest("select")) {
-        cancel();
-        return;
-      }
-      event.preventDefault();
-      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1;
-      const delta = event.deltaY * unit * 0.85;
-      if (wheelTarget.current === null) {
-        cancel();
-        position = window.scrollY;
-        lastTime = performance.now();
-        frame.current = requestAnimationFrame(glide);
-      }
-      let base = wheelTarget.current ?? position;
-      if ((base - position) * delta < 0) base = position;
-      const max = document.documentElement.scrollHeight - window.innerHeight;
-      wheelTarget.current = Math.min(max, Math.max(0, base + delta));
-    }
-
-    landing.addEventListener("wheel", onWheel, { passive: false });
-    reduced.addEventListener("change", cancel);
     window.addEventListener("popstate", cancel);
     return () => {
       cancel();
-      landing.removeEventListener("wheel", onWheel);
-      reduced.removeEventListener("change", cancel);
       window.removeEventListener("popstate", cancel);
     };
   }, []);

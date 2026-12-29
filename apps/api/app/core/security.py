@@ -10,6 +10,7 @@ import hmac
 import json
 import secrets
 import time
+from datetime import UTC, datetime
 
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.exc import IntegrityError
@@ -20,6 +21,7 @@ from app.db.session import get_db
 from app.models import Profile, RevokedSession
 
 _PBKDF2_ROUNDS = 210_000
+PASSWORD_RESET_TTL_MINUTES = 30
 
 
 def hash_password(password: str) -> str:
@@ -61,6 +63,33 @@ def create_access_token(user_id: str, email: str) -> str:
                 "iat": issued,
                 "jti": secrets.token_hex(16),
                 "exp": issued + settings.jwt_ttl_minutes * 60,
+            },
+            separators=(",", ":"),
+        ).encode()
+    )
+    signing_input = f"{header}.{payload}"
+    return f"{signing_input}.{_sign(settings.jwt_secret, signing_input)}"
+
+
+def create_password_reset_token(user_id: str, password_hash: str) -> str:
+    """Short-lived reset token bound to the current password hash.
+
+    The token is stateless (no extra columns needed); because it embeds a
+    digest of the current password hash, changing the password invalidates it
+    immediately, so a link cannot be replayed.
+    """
+    settings = get_settings()
+    issued = int(time.time())
+    header = _b64url(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode())
+    payload = _b64url(
+        json.dumps(
+            {
+                "sub": user_id,
+                "purpose": "password_reset",
+                "pwd": token_digest(password_hash)[:16],
+                "iat": issued,
+                "jti": secrets.token_hex(16),
+                "exp": issued + PASSWORD_RESET_TTL_MINUTES * 60,
             },
             separators=(",", ":"),
         ).encode()
@@ -143,7 +172,13 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> Profile
         email = payload.get("email")
         if not isinstance(email, str) or not email.strip():
             raise _unauthorized("Token has no identity")
-        user = Profile(id=user_id, email=email.strip().lower())
+        # Supabase confirms email ownership itself; mirror that into our
+        # verification flag when its JWT carries the confirmation claim.
+        user = Profile(
+            id=user_id,
+            email=email.strip().lower(),
+            email_verified_at=datetime.now(UTC) if payload.get("email_confirmed_at") else None,
+        )
         db.add(user)
         try:
             db.commit()

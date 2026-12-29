@@ -17,7 +17,7 @@ from fastapi import (
     UploadFile,
     status,
 )
-from sqlalchemy import Select, case, delete, select, update
+from sqlalchemy import Select, case, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -105,6 +105,65 @@ def _enqueue(db: Session, book: Book, background: BackgroundTasks | None) -> Pro
     return job
 
 
+def _validate_pdf_upload(data: bytes | None = None, path: Path | None = None) -> None:
+    """Reject encrypted/unreadable (e.g. truncated) PDFs at upload instead of
+    accepting them and failing minutes later in background processing."""
+    import pymupdf as fitz
+
+    settings = get_settings()
+    unreadable = (
+        status.HTTP_400_BAD_REQUEST,
+        "This PDF could not be read. It may be truncated or corrupt — please upload a fresh copy.",
+    )
+    # A truncated file has no %%EOF trailer; MuPDF would otherwise repair-open
+    # some of them and fail only later during processing.
+    if data is not None:
+        tail = data[-2048:]
+    else:
+        with open(path, "rb") as fh:
+            fh.seek(0, 2)
+            fh.seek(max(0, fh.tell() - 2048))
+            tail = fh.read()
+    if b"%%EOF" not in tail:
+        raise HTTPException(*unreadable)
+    try:
+        doc = (
+            fitz.open(stream=data, filetype="pdf")
+            if data is not None
+            else fitz.open(path)
+        )
+    except Exception:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "This PDF could not be read. It may be truncated or corrupt — please upload a fresh copy.",
+        ) from None
+    with doc:
+        if doc.needs_pass:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                "This PDF is encrypted. Please upload an unencrypted copy.",
+            )
+        if not doc.page_count:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                "This PDF could not be read. It may be truncated or corrupt — please upload a fresh copy.",
+            )
+        if doc.page_count > settings.max_pdf_pages:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                f"PDF has {doc.page_count} pages; the limit is {settings.max_pdf_pages}.",
+            )
+        try:  # touch first/last page so a broken xref fails here, not later
+            doc.load_page(0)
+            if doc.page_count > 1:
+                doc.load_page(doc.page_count - 1)
+        except Exception:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                "This PDF could not be read. It may be truncated or corrupt — please upload a fresh copy.",
+            ) from None
+
+
 @router.post("/books", status_code=status.HTTP_201_CREATED)
 def create_book(
     body: BookCreate,
@@ -143,15 +202,17 @@ def create_book(
 
 
 @router.post("/books/upload", status_code=status.HTTP_201_CREATED)
-async def upload_book(
+def upload_book(
     background: BackgroundTasks,
     file: UploadFile = File(...),
     language: str = Query("en-IN", pattern=PDF_LANGUAGE_PATTERN),
     user: Profile = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
+    # Sync handler: FastAPI runs it in a threadpool, so hashing/writing up to
+    # 100 MB (and the sync DB work) never blocks the event loop.
     settings = get_settings()
-    data = await file.read(settings.max_upload_mb * 1024 * 1024 + 1)
+    data = file.file.read(settings.max_upload_mb * 1024 * 1024 + 1)
     if len(data) > settings.max_upload_mb * 1024 * 1024:
         raise HTTPException(
             status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
@@ -159,6 +220,7 @@ async def upload_book(
         )
     if not data.startswith(b"%PDF-"):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Only PDF files are accepted")
+    _validate_pdf_upload(data=data)
     digest = content_hash(data)
     duplicate = db.scalar(select(Book).where(Book.owner_id == user.id, Book.content_hash == digest))
     if duplicate:
@@ -251,6 +313,12 @@ def complete_upload(
         local.unlink(missing_ok=True)
         object_storage.delete(body.key)
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Only PDF files are accepted")
+    try:
+        _validate_pdf_upload(path=local)
+    except HTTPException:
+        local.unlink(missing_ok=True)
+        object_storage.delete(body.key)
+        raise
 
     duplicate = db.scalar(select(Book).where(Book.owner_id == user.id, Book.content_hash == digest))
     if duplicate:
@@ -285,15 +353,22 @@ def complete_upload(
 @router.get("/books")
 def list_books(
     q: str = Query(""),
+    limit: int = Query(200, ge=1, le=1000),
     user: Profile = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[dict]:
-    stmt = select(Book).where(Book.owner_id == user.id).order_by(Book.created_at.desc())
-    books = list(db.scalars(stmt))
+    stmt = select(Book).where(Book.owner_id == user.id)
     if q:
-        needle = q.lower()
-        books = [b for b in books if needle in b.title.lower() or needle in b.author.lower()]
-    return [book_out(b) for b in books]
+        if db.get_bind().dialect.name == "postgresql":
+            escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            like = f"%{escaped}%"
+            stmt = stmt.where(
+                Book.title.ilike(like, escape="\\") | Book.author.ilike(like, escape="\\")
+            )
+        else:
+            stmt = stmt.where(Book.title.contains(q, autoescape=True) | Book.author.contains(q, autoescape=True))
+    stmt = stmt.order_by(Book.created_at.desc()).limit(limit)
+    return [book_out(b) for b in db.scalars(stmt)]
 
 
 @router.get("/books/{book_id}")
@@ -442,8 +517,28 @@ def _index(pieces: list[str]) -> list[list[float]]:
         raise HTTPException(502, "Search indexing failed. Retry later.") from exc
 
 
-@router.post("/books/{book_id}/reindex")
+def _run_reindex(book_id: str, chunk_ids: list[str]) -> None:
+    """Embed local chunks in the background; failures leave the old index intact."""
+    db = SessionLocal()
+    try:
+        chunks = list(
+            db.scalars(select(DocumentChunk).where(DocumentChunk.id.in_(chunk_ids)))
+        )
+        if not chunks:
+            return
+        vectors = passage_vectors([chunk.text for chunk in chunks])
+        for chunk, vector in zip(chunks, vectors, strict=True):
+            chunk.embedding = vector
+        db.commit()
+    except SarvamUnavailable:
+        db.rollback()  # existing search index is untouched
+    finally:
+        db.close()
+
+
+@router.post("/books/{book_id}/reindex", status_code=status.HTTP_202_ACCEPTED)
 def reindex_book(
+    background: BackgroundTasks,
     book_id: str,
     user: Profile = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -451,12 +546,10 @@ def reindex_book(
     book = owned_book(db, user, book_id)
     if get_settings().is_mock_ai or book.status != "ready":
         raise HTTPException(409, "Hosted search requires live mode and a ready book")
-    chunks = list(db.scalars(_local_chunks(book)))
-    vectors = _index([chunk.text for chunk in chunks])
-    for chunk, vector in zip(chunks, vectors, strict=True):
-        chunk.embedding = vector
-    db.commit()
-    return {"indexed": len(chunks)}
+    chunk_ids = list(db.scalars(_local_chunks(book).with_only_columns(DocumentChunk.id)))
+    if chunk_ids:
+        background.add_task(_run_reindex, book.id, chunk_ids)
+    return {"indexed": len(chunk_ids), "queued": bool(chunk_ids)}
 
 
 @router.post("/books/{book_id}/chunks/manual", status_code=status.HTTP_201_CREATED)
@@ -484,12 +577,33 @@ def _add_page(db: Session, book: Book, text: str, page: int) -> None:
     existing = db.scalar(
         select(BookPage).where(BookPage.book_id == book.id, BookPage.page_number == page)
     )
+    old_words = len(existing.text.split()) if existing else 0
     if existing is None:
         db.add(BookPage(book_id=book.id, page_number=page, text=text))
     else:
         existing.text = text
         existing.needs_ocr = False
     # Index the replacement first, so a provider failure leaves the old page intact.
+    # Ordinals stay dense with two bulk statements instead of renumbering the
+    # whole book (chunks of earlier pages keep theirs; later pages shift by delta).
+    old_chunk_count = (
+        db.scalar(
+            select(func.count()).where(
+                DocumentChunk.book_id == book.id,
+                DocumentChunk.page_start == page,
+                DocumentChunk.page_end == page,
+            )
+        )
+        or 0
+    )
+    base_ordinal = (
+        db.scalar(
+            select(func.count()).where(
+                DocumentChunk.book_id == book.id, DocumentChunk.page_start < page
+            )
+        )
+        or 0
+    )
     db.execute(
         delete(DocumentChunk).where(
             DocumentChunk.book_id == book.id,
@@ -497,6 +611,13 @@ def _add_page(db: Session, book: Book, text: str, page: int) -> None:
             DocumentChunk.page_end == page,
         )
     )
+    delta = len(pieces) - old_chunk_count
+    if delta:
+        db.execute(
+            update(DocumentChunk)
+            .where(DocumentChunk.book_id == book.id, DocumentChunk.page_start > page)
+            .values(ordinal=DocumentChunk.ordinal + delta)
+        )
     for i, (piece, vector) in enumerate(zip(pieces, vectors, strict=True)):
         db.add(
             DocumentChunk(
@@ -508,21 +629,11 @@ def _add_page(db: Session, book: Book, text: str, page: int) -> None:
                 text=piece,
                 embedding=vector,
                 token_count=len(piece.split()),
-                ordinal=i,
+                ordinal=base_ordinal + i,
             )
         )
     db.flush()
-    chunks = db.scalars(
-        select(DocumentChunk)
-        .where(DocumentChunk.book_id == book.id)
-        .order_by(DocumentChunk.page_start, DocumentChunk.ordinal, DocumentChunk.id)
-    )
-    for ordinal, chunk in enumerate(chunks):
-        chunk.ordinal = ordinal
-    book.word_count = sum(
-        len(value.split())
-        for value in db.scalars(select(BookPage.text).where(BookPage.book_id == book.id))
-    )
+    book.word_count = (book.word_count or 0) - old_words + len(text.split())
     book.page_count = max(book.page_count, page)
     book.status = "ready"
     book.error_message = ""
@@ -632,6 +743,7 @@ def create_annotation(
 @router.get("/books/{book_id}/annotations")
 def list_annotations(
     book_id: str,
+    limit: int = Query(200, ge=1, le=1000),
     user: Profile = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[dict]:
@@ -640,6 +752,7 @@ def list_annotations(
         select(Annotation)
         .where(Annotation.user_id == user.id, Annotation.book_id == book_id)
         .order_by(Annotation.created_at.desc())
+        .limit(limit)
     )
     return [
         {

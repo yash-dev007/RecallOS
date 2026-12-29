@@ -591,10 +591,13 @@ def test_vision_failure_retry_and_duplicate_worker(client, monkeypatch):
         return ["Chapter 1 Vision result"]
 
     monkeypatch.setattr(sarvam.get_sarvam_client(), "parse_document", parse)
+    # A blank page has no text layer, so live mode sends it to Vision.
+    blank = fitz.open()
+    blank.new_page()
     upload = client.post(
         "/api/v1/books/upload?language=hi-IN",
         headers=headers,
-        files={"file": ("sample.pdf", make_pdf_bytes(), "application/pdf")},
+        files={"file": ("sample.pdf", blank.tobytes(), "application/pdf")},
     )
     assert upload.status_code == 201
     book_id = upload.json()["id"]
@@ -680,7 +683,11 @@ def test_hosted_search_upgrade_and_rollback(client, monkeypatch):
     with SessionLocal() as db:
         assert retrieval.retrieve(db, uid, "heat", book_id=book["id"])[0].page_start == 2
     assert not calls
-    assert client.post(url + "/reindex", headers=owner).status_code == 502
+    # Reindex runs in the background now: the provider failure is swallowed by
+    # the job (old index intact), so the request returns 202 queued instead of 502.
+    reindex_response = client.post(url + "/reindex", headers=owner)
+    assert reindex_response.status_code == 202
+    assert reindex_response.json()["queued"] is True
     assert client.get(url, headers=owner).json()["can_reindex"]
     payload = {"title": "Second", "text": "heat"}
     assert client.post("/api/v1/books", headers=owner, json=payload).status_code == 502
@@ -690,9 +697,9 @@ def test_hosted_search_upgrade_and_rollback(client, monkeypatch):
         return [([1, 0] if t == "ice" else [0, 1]) + [0] * 766 for t in texts]
 
     monkeypatch.setattr(provider, "embeddings", vectors)
-    assert client.post(url + "/reindex", headers=owner).json() == {"indexed": 2}
+    assert client.post(url + "/reindex", headers=owner).json()["indexed"] == 2
     assert not client.get(url, headers=owner).json()["can_reindex"]
-    assert client.post(url + "/reindex", headers=owner).json() == {"indexed": 0}
+    assert client.post(url + "/reindex", headers=owner).json() == {"indexed": 0, "queued": False}
     book2 = client.post("/api/v1/books", headers=owner, json=payload)
     assert book2.status_code == 201
     with SessionLocal() as db:
@@ -708,9 +715,13 @@ def test_hosted_search_upgrade_and_rollback(client, monkeypatch):
         )
         assert retrieval.retrieve(db, uid, "warmth", book_id=book["id"])[0].page_start == 2
     monkeypatch.setattr(provider, "embeddings", fail)
+    # A fresh question misses the query-vector cache, so the provider failure
+    # must still surface as 502 (the cached "warmth" vector would succeed).
     assert (
         client.post(
-            "/api/v1/tutor/ask", headers=owner, json={"book_id": book["id"], "question": "warmth"}
+            "/api/v1/tutor/ask",
+            headers=owner,
+            json={"book_id": book["id"], "question": "frostbite"},
         ).status_code
         == 502
     )

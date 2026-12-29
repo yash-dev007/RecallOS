@@ -110,7 +110,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
 }
 
 export const api = {
-  get: <T>(path: string) => apiFetch<T>(path),
+  get: <T>(path: string, signal?: AbortSignal) => apiFetch<T>(path, { signal }),
   post: <T>(path: string, body?: unknown) =>
     apiFetch<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) }),
   patch: <T>(path: string, body: unknown) =>
@@ -122,6 +122,7 @@ export interface UserProfile {
   id: string;
   email: string;
   display_name: string;
+  email_verified?: boolean;
   has_mock_history: boolean;
   preferences: {
     book_language: string;
@@ -216,7 +217,18 @@ export interface SampleSpeech {
 
 // Public landing-page sample. The server synthesizes fixed text with Bulbul and
 // caches it; in mock mode it returns JSON for the browser speechSynthesis fallback.
+// Blobs are cached client-side per language; each call mints a fresh object URL
+// (callers revoke theirs, so the cached blob must outlive any single URL).
+const sampleSpeechBlobs = new Map<string, Blob>();
+const sampleSpeechText = new Map<string, { mode: string; text: string }>();
+
 export async function fetchSampleSpeech(language: string): Promise<SampleSpeech> {
+  const cachedBlob = sampleSpeechBlobs.get(language);
+  if (cachedBlob) {
+    return { mode: "bulbul", text: "", language, audioUrl: URL.createObjectURL(cachedBlob) };
+  }
+  const cachedText = sampleSpeechText.get(language);
+  if (cachedText) return { ...cachedText, language };
   const res = await fetch(`${API_BASE}/api/v1/voice/sample`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -225,10 +237,24 @@ export async function fetchSampleSpeech(language: string): Promise<SampleSpeech>
   if (!res.ok) throw new ApiError(res.status, "Speech generation failed");
   if ((res.headers.get("content-type") ?? "").includes("application/json")) {
     const data = (await res.json()) as { mode: string; text: string; language: string };
+    sampleSpeechText.set(language, { mode: data.mode, text: data.text });
     return { mode: data.mode, text: data.text, language: data.language };
   }
   const blob = await res.blob();
+  sampleSpeechBlobs.set(language, blob);
   return { mode: "bulbul", text: "", language, audioUrl: URL.createObjectURL(blob) };
+}
+
+// LRU of synthesized blobs so replays of the same text don't re-hit the
+// paid TTS API. Object URLs are minted per play and revoked on finish;
+// the cached blob outlives them.
+const ttsBlobCache = new Map<string, Blob>();
+const TTS_CACHE_MAX = 30;
+
+function ttsCacheKey(text: string, language: string): string {
+  let hash = 5381;
+  for (let i = 0; i < text.length; i++) hash = ((hash * 33) ^ text.charCodeAt(i)) >>> 0;
+  return `${language}:${text.length}:${hash.toString(36)}`;
 }
 
 export async function speakText(
@@ -237,34 +263,46 @@ export async function speakText(
   options: { signal?: AbortSignal; onEnded?: () => void } = {}
 ): Promise<string> {
   stopSpeech();
-  const token = getToken();
-  const res = await fetch(`${API_BASE}/api/v1/voice/speak`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify({ text, language }),
-    signal: options.signal,
-  });
-  if (!res.ok) {
-    let detail = res.status === 429
-      ? "Too many audio requests. Please wait a moment and try again."
-      : "Speech generation failed";
-    try {
-      const data = (await res.json()) as { detail?: unknown };
-      if (typeof data.detail === "string" && data.detail.trim()) detail = data.detail;
-    } catch {
-      /* non-JSON error body */
+  const cacheKey = ttsCacheKey(text, language);
+  let blob = ttsBlobCache.get(cacheKey);
+  if (blob) {
+    ttsBlobCache.delete(cacheKey);
+    ttsBlobCache.set(cacheKey, blob); // refresh LRU position
+  } else {
+    const token = getToken();
+    const res = await fetch(`${API_BASE}/api/v1/voice/speak`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ text, language }),
+      signal: options.signal,
+    });
+    if (!res.ok) {
+      let detail = res.status === 429
+        ? "Too many audio requests. Please wait a moment and try again."
+        : "Speech generation failed";
+      try {
+        const data = (await res.json()) as { detail?: unknown };
+        if (typeof data.detail === "string" && data.detail.trim()) detail = data.detail;
+      } catch {
+        /* non-JSON error body */
+      }
+      throw new ApiError(res.status, detail);
     }
-    throw new ApiError(res.status, detail);
+    if ((res.headers.get("content-type") ?? "").includes("application/json")) {
+      const data = (await res.json()) as { mode: string; text: string; language: string };
+      speakWithBrowser(data.text, data.language, options.onEnded);
+      return data.mode;
+    }
+    blob = await res.blob();
+    ttsBlobCache.set(cacheKey, blob);
+    if (ttsBlobCache.size > TTS_CACHE_MAX) {
+      const oldest = ttsBlobCache.keys().next().value;
+      if (oldest) ttsBlobCache.delete(oldest);
+    }
   }
-  if ((res.headers.get("content-type") ?? "").includes("application/json")) {
-    const data = (await res.json()) as { mode: string; text: string; language: string };
-    speakWithBrowser(data.text, data.language, options.onEnded);
-    return data.mode;
-  }
-  const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   const audio = new Audio(url);
   activeAudio = audio;
