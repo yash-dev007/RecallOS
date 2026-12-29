@@ -125,7 +125,7 @@ export default function LandingPage() {
           <div className="landing-frame mx-auto grid items-start gap-8 px-5 md:grid-cols-[38%_1fr] lg:gap-20">
             <div className="faq-intro">
               <h2 id="faq-title">Common <em>questions.</em></h2>
-              <Image src="/reader.webp" width={840} height={560} sizes="(max-width: 768px) 100vw, 38vw" alt="" />
+              <Image src="/reader.webp" width={840} height={560} sizes="(max-width: 768px) 100vw, 38vw" unoptimized alt="" />
             </div>
             <div>
               {questions.map(([title, answer], index) => (
@@ -149,7 +149,7 @@ export default function LandingPage() {
             <Link href={start} className="cta">{profile ? "Open dashboard" : "Create my account"} <ArrowRight size={18} aria-hidden /></Link>
             <a href="#recall" className="font-medium underline decoration-forest/40 underline-offset-4">Try the whale question</a>
           </div>
-          <Image src="/horizon.webp" width={2172} height={724} sizes="100vw" alt="" />
+          <Image src="/horizon.webp" width={2172} height={724} sizes="100vw" unoptimized alt="" />
         </section>
       </main>
     </LandingScroll>

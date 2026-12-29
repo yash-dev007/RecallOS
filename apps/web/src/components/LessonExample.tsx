@@ -287,7 +287,7 @@ export function LessonExample({ signedIn }: { signedIn: boolean }) {
           </div>
         </div>
         <figure>
-          <Image src="/whale.webp" alt="A humpback whale leaps from the waves on the pages of an open book" width={1402} height={1122} priority sizes="(max-width: 900px) 100vw, 1200px" />
+          <Image src="/whale.webp" alt="A humpback whale leaps from the waves on the pages of an open book" width={1402} height={1122} priority sizes="(max-width: 900px) 100vw, 1200px" unoptimized />
           <figcaption className="player">
             <Narration key={sample.code} sample={sample} />
             <LanguageSelect label="Sample audio language" value={sample.code} onSelect={i => setSample(samples[i])} />
@@ -326,7 +326,7 @@ export function LessonExample({ signedIn }: { signedIn: boolean }) {
                     <div className="source">
                       <div className="cover">
                         Marine Biology
-                        <Image src="/whale.webp" alt="" width={160} height={128} sizes="160px" />
+                        <Image src="/whale.webp" alt="" width={160} height={128} sizes="160px" unoptimized />
                       </div>
                       <div>
                         <p className="text-sm text-charcoal/70">Marine Biology.pdf</p>
