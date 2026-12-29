@@ -59,9 +59,11 @@ def passage_vectors(texts: list[str]) -> list[list[float]]:
     if get_settings().is_mock_ai:
         model = _load_model()
         if model is not None:  # one batched forward pass instead of one per text
-            return [
-                _model_vec(vec) for vec in model.encode(texts, normalize_embeddings=True)
-            ] if texts else []
+            return (
+                [_model_vec(vec) for vec in model.encode(texts, normalize_embeddings=True)]
+                if texts
+                else []
+            )
         return [_hash_embed(text) for text in texts]
     from app.services.sarvam.client import get_sarvam_client
 

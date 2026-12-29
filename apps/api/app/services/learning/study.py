@@ -174,9 +174,7 @@ def _legacy_card(
     return prompt, answer, answer if answer in clean_text(text) else ""
 
 
-def study_cards(
-    db: Session, user_id: str, concept_ids: list[str] | None = None
-) -> dict[str, dict]:
+def study_cards(db: Session, user_id: str, concept_ids: list[str] | None = None) -> dict[str, dict]:
     """Cards for all the user's concepts, or only `concept_ids` when the caller
     needs just a few (dashboard/history/patch) instead of the whole library."""
     if concept_ids is not None and not concept_ids:

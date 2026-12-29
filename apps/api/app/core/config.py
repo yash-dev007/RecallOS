@@ -92,7 +92,9 @@ class Settings:
     supabase_jwt_secret: str = field(default_factory=lambda: os.getenv("SUPABASE_JWT_SECRET", ""))
     # SMTP for transactional mail (email verification). Disabled unless set.
     smtp_host: str = field(default_factory=lambda: _clean_env(os.getenv("SMTP_HOST", "")))
-    smtp_port: int = field(default_factory=lambda: int(_clean_env(os.getenv("SMTP_PORT", "587")) or "587"))
+    smtp_port: int = field(
+        default_factory=lambda: int(_clean_env(os.getenv("SMTP_PORT", "587")) or "587")
+    )
     smtp_username: str = field(default_factory=lambda: _clean_env(os.getenv("SMTP_USERNAME", "")))
     smtp_password: str = field(default_factory=lambda: os.getenv("SMTP_PASSWORD", ""))
     smtp_from: str = field(default_factory=lambda: _clean_env(os.getenv("SMTP_FROM", "")))

@@ -86,9 +86,7 @@ def extract_pdf(path: Path, language: str = "en-IN", on_progress=None) -> Extrac
                             batch.insert_pdf(doc, from_page=page_no, to_page=page_no)
                         data = batch.tobytes(garbage=3, deflate=True)
                     if len(data) > 100 * 1024 * 1024:
-                        raise ValueError(
-                            "PDF batch exceeds Vision's 100 MiB limit. Split the PDF."
-                        )
+                        raise ValueError("PDF batch exceeds Vision's 100 MiB limit. Split the PDF.")
                     payloads.append((indices, data))
 
                 client = get_sarvam_client()
@@ -166,7 +164,9 @@ def detect_chapters(doc: ExtractedDoc) -> list[tuple[str, int, int]]:
     # Fallback: page-range sections of ~20 pages. A book that fits in one
     # section gets its real title instead of a fake "Pages 1–6" chapter.
     if total <= 20:
-        return [(doc.title.strip() if doc.title and doc.title.strip() else "Complete text", 1, total)]
+        return [
+            (doc.title.strip() if doc.title and doc.title.strip() else "Complete text", 1, total)
+        ]
     sections = []
     start = 1
     while start <= total:

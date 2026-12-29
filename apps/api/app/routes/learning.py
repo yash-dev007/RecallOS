@@ -253,14 +253,18 @@ def create_learning_session(
             )
         )
     }
-    existing_sources = set(
-        db.execute(
-            select(ConceptSource.concept_id, ConceptSource.chunk_id).where(
-                ConceptSource.concept_id.in_([c.id for c in concepts_by_norm.values()]),
-                ConceptSource.chunk_id.in_([chunk.id for _gq, chunk in grounded]),
+    existing_sources = (
+        set(
+            db.execute(
+                select(ConceptSource.concept_id, ConceptSource.chunk_id).where(
+                    ConceptSource.concept_id.in_([c.id for c in concepts_by_norm.values()]),
+                    ConceptSource.chunk_id.in_([chunk.id for _gq, chunk in grounded]),
+                )
             )
         )
-    ) if concepts_by_norm else set()
+        if concepts_by_norm
+        else set()
+    )
 
     questions: list[LearningQuestion] = []
     for (gq, source_chunk), normalized in zip(grounded, normalized_names, strict=True):
@@ -1084,9 +1088,7 @@ def dashboard_overview(
         .limit(5)
     )
     weak_rows = list(weak_rows)
-    cards = (
-        study_cards(db, user.id, [r.concept_id for r in weak_rows]) if weak_rows else {}
-    )
+    cards = study_cards(db, user.id, [r.concept_id for r in weak_rows]) if weak_rows else {}
     for row in weak_rows:
         if row.concept_id in cards:
             card = cards[row.concept_id]
@@ -1175,7 +1177,9 @@ def retention_statistics(
 
     def _band(lo: float, hi: float):
         return func.coalesce(
-            func.sum(case(((LearningAnswer.score >= lo) & (LearningAnswer.score < hi), 1), else_=0)),
+            func.sum(
+                case(((LearningAnswer.score >= lo) & (LearningAnswer.score < hi), 1), else_=0)
+            ),
             0,
         )
 

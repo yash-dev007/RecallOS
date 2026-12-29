@@ -400,9 +400,7 @@ class ProcessingJob(TimestampMixin, Base):
 
 class AiUsageEvent(TimestampMixin, Base):
     __tablename__ = "ai_usage_events"
-    __table_args__ = (
-        Index("ix_ai_usage_user_mode_cap_ok", "user_id", "mode", "capability", "ok"),
-    )
+    __table_args__ = (Index("ix_ai_usage_user_mode_cap_ok", "user_id", "mode", "capability", "ok"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     user_id: Mapped[str] = mapped_column(String(36), index=True)
